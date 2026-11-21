@@ -58,16 +58,6 @@ pub fn on_ball_hover(app: AppHandle, entered: bool) -> Result<bool, String> {
     crate::floating_ball::ball_hover(&app, entered)
 }
 
-/// 设置页 / 托盘开关调用：更新设置并立即同步窗口可见性
-#[tauri::command]
-pub fn set_floating_ball_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-    let mut settings = crate::settings::get_settings();
-    settings.floating_ball.enabled = enabled;
-    crate::settings::update_settings(settings).map_err(|e| e.to_string())?;
-    crate::floating_ball::ensure_ball_window(&app);
-    Ok(true)
-}
-
 /// 一次返回所有分组的 provider 列表 + 每 app 当前 provider
 #[tauri::command]
 pub async fn get_floating_ball_sections(app: AppHandle) -> Result<Vec<BallSection>, String> {

@@ -16,11 +16,8 @@ import {
   type QuotaBreakdown,
   type QuotaDisplay,
   type QuotaLine,
+  countdownStr,
 } from "@/components/quota/quotaRules";
-
-import { countdownStr } from "@/components/quota/quotaRules";
-
-export { countdownStr };
 
 interface SubscriptionQuotaFooterProps {
   appId: AppId;

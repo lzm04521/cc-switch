@@ -136,9 +136,9 @@ const rowKey = (row: Row): AppId =>
     ? "claude-desktop"
     : row.kind === "forkApp"
       ? row.app
-    : row.kind === "workbuddy"
-      ? "workbuddy"
-      : TOOL_APP_IDS[row.tool];
+      : row.kind === "workbuddy"
+        ? "workbuddy"
+        : TOOL_APP_IDS[row.tool];
 
 // 只上下拖，且停在本组的列表框里：列表框裁掉超出的部分，拖出去整行会看不见
 const verticalDragModifiers: Modifier[] = [

@@ -331,7 +331,7 @@ pub async fn apply_session_routing(
             };
             let default_provider = state
                 .db
-                .get_provider_by_id(&default_id, app_type.as_str())
+                .get_provider_by_id(&default_id, app_type)
                 .map_err(db_error)?;
             let Some(default_provider) = default_provider else {
                 return Err(bad_request(
@@ -553,7 +553,7 @@ mod tests {
                 serde_json::json!({ "ANTHROPIC_MODEL": "glm-5.2[1M]" }),
             ),
         ] {
-            state.db.save_provider("claude", &row).unwrap();
+            state.db.save_provider(&AppType::Claude, &row).unwrap();
         }
         state::update(&store, |live| {
             let claude = live.apps.entry("claude".to_string()).or_default();
@@ -690,7 +690,7 @@ mod tests {
         let mut fx = fixture();
         // 把默认成员换成没有任何模型的 bare → 解绑执行、请求 400
         let bare = env_provider("bare", serde_json::json!({}));
-        fx.state.db.save_provider("claude", &bare).unwrap();
+        fx.state.db.save_provider(&AppType::Claude, &bare).unwrap();
         state::update(&fx.store, |live| {
             let claude = live.apps.get_mut("claude").unwrap();
             claude.proxy_route = Some("bare".to_string());

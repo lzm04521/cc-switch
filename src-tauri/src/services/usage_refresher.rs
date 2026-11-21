@@ -78,7 +78,7 @@ async fn run_refresh_cycle(
         if !sidebar_settings.is_sidebar_visible(&app_type) {
             continue;
         }
-        let providers = match app_state.db.get_all_providers(app_type.as_str()) {
+        let providers = match app_state.db.get_all_providers(&app_type) {
             Ok(p) => p,
             Err(e) => {
                 log::warn!(

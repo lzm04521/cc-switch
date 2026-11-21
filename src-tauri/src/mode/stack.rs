@@ -39,9 +39,9 @@ pub fn configured_prefix() -> String {
     crate::settings::get_route_prefix()
 }
 
-/// Claude Code 的 Stack 模型 id（fork 定制，v4.0.8-2 起）：`<prefix><key>.<model>[1M]`——
+/// Claude Code 的 Stack 模型 id（fork 定制，v4.0.8-2 起）：`<prefix><key>.<model>[1m]`——
 /// 无 `claude-` 段、`.` 分隔、key 保留大小写（上游 v4.0.13+ 是 `ccs-claude-<key>--<model>`，
-/// merge 时保留 fork 形态，勿再冲掉）。id 不以 `claude-` 开头，1M 条目靠末尾 `[1M]` 标记
+/// merge 时保留 fork 形态，勿再冲掉）。id 不以 `claude-` 开头，1M 条目靠末尾 `[1m]` 标记
 /// 让 Claude Code 按 1M 窗口算。
 const CLAUDE_SEPARATOR: &str = ".";
 /// Codex 的 Stack 模型 id（fork 定制）：`<prefix><key>.<model>`，与 Claude 同构 `.` 分隔
@@ -59,14 +59,6 @@ const KEY_MAX_LEN: usize = 24;
 
 /// Claude Code 在没有 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 时按这个窗口算。
 pub const CLAUDE_DEFAULT_WINDOW: u64 = 200_000;
-
-/// 支持 Stack 模型的应用。
-pub fn supports_stack(app: &AppType) -> bool {
-    matches!(
-        app,
-        AppType::Claude | AppType::Codex | AppType::ClaudeDesktop
-    )
-}
 
 /// 给 `provider` 一个 key：登记过就用原来的（移除后重新加入，旧会话里的 id 继续有效），
 /// 没有就按图标、名称生成一个新的写进登记簿。
@@ -182,7 +174,8 @@ fn slug(text: &str) -> String {
 }
 
 /// Stack 模型 id：Claude 与 Codex 同构 `<prefix><key>.<model>`（fork 定制）。Claude 的上游是
-/// 1M 窗口时末尾带 `[1M]`，Claude Code 才按 1M 计算；Claude Desktop 的 1M 写在模型条目里
+/// 1M 窗口时末尾带 `[1m]`（上游 v4.0.37 起小写，Claude Code 不区分大小写，存量 `[1m]` 照常
+/// 可用），Claude Code 才按 1M 计算；Claude Desktop 的 1M 写在模型条目里
 /// （`supports1m` + `prefer1m`），id 不带标记。
 pub fn encode(prefix: &str, app: &AppType, key: &str, model: &str, one_m: bool) -> String {
     match app {
@@ -239,7 +232,7 @@ pub enum Decoded<'a> {
 
 /// 按客户端的格式解码模型 id：`<prefix>` 开头（Claude 与 Codex 同构 `.` 分隔）。带前缀但没有
 /// 分隔符的是短形式（fork：Codex 旧行为是当普通模型名 Plain，已反转）。Claude 的 id 末尾可带
-/// `[1M]`。
+/// `[1m]`。
 pub fn decode<'a>(prefix: &str, app: &AppType, id: &'a str) -> Decoded<'a> {
     let (rest, separator, one_m) = match app {
         AppType::Claude => {
@@ -286,7 +279,7 @@ pub fn decode<'a>(prefix: &str, app: &AppType, id: &'a str) -> Decoded<'a> {
 pub struct StackModel {
     /// 发布给客户端的 id（带保留前缀）。
     pub id: String,
-    /// 发往上游的模型名：行里配置的原值（可能带 `[1M]`，转发时和路由请求一样处理）。
+    /// 发往上游的模型名：行里配置的原值（可能带 `[1m]`，转发时和路由请求一样处理）。
     pub upstream: String,
     /// 模型自己的显示名（行里配的，没有是模型名），不带供应商名。
     pub name: String,
@@ -294,7 +287,7 @@ pub struct StackModel {
     pub display_name: String,
     /// 选择器里的说明。
     pub description: String,
-    /// 上游是 1M 窗口（id 带 `[1M]`）。
+    /// 上游是 1M 窗口（id 带 `[1m]`）。
     pub one_m: bool,
     /// 非 1M 模型的窗口：行里的 `CLAUDE_CODE_MAX_CONTEXT_TOKENS`，没有是 200K。
     pub window: u64,
@@ -653,8 +646,17 @@ pub fn members(
             log::warn!("{} 的 Stack 模型成员 {id} 没有登记 key，跳过", app.as_str());
             continue;
         };
-        let Some(provider) = db.get_provider_by_id(id, app.as_str())? else {
-            continue;
+        let provider = match db.read_provider(app, id)? {
+            Some(Ok(provider)) => provider,
+            Some(Err(entry)) => {
+                log::warn!(
+                    "{} 的 Stack 成员 {id} 读不出来，跳过: {}",
+                    app.as_str(),
+                    entry.error
+                );
+                continue;
+            }
+            None => continue,
         };
         let route = route == Some(id.as_str());
         let model_ids = model_ids_of(prefix, app, key, &provider, route);
@@ -684,7 +686,7 @@ pub fn published_members(
     stack: &StackState,
     route: Option<&str>,
 ) -> Result<Vec<Member>, AppError> {
-    if !stack.enabled || stack.members.is_empty() || !supports_stack(app) {
+    if !stack.enabled || stack.members.is_empty() || !app.spec().stack {
         return Ok(Vec::new());
     }
     let mut members = members(prefix, db, app, stack, route)?;
@@ -721,7 +723,7 @@ pub struct RouteRoles {
 }
 
 /// 四档别名指向的模型：每档读默认分组 `meta.stackRoleMapping` 里配的模型名，在它自己发布
-/// 的模型列表里按去掉 `[1M]` 标记后的名字查表（id 的 1M 跟随列表行）；未配或不在列表里
+/// 的模型列表里按去掉 `[1m]` 标记后的名字查表（id 的 1M 跟随列表行）；未配或不在列表里
 /// 回落列表第一模型（默认模型，即 [`claude_route_default`]）。没有 route 成员（或它没有可
 /// 发布的模型）时为 `None`，与 `claude_route_default` 一致。
 ///
@@ -759,7 +761,7 @@ pub fn claude_route_roles(prefix: &str, members: &[Member]) -> Option<RouteRoles
 
 /// 这个应用在 Stack 模式（代理模式且 Stack 模式开着）。读不出状态按不在处理。
 pub fn stack_mode_now(app: &AppType) -> bool {
-    if !supports_stack(app) {
+    if !app.spec().stack {
         return false;
     }
     state::stack_mode(&DeviceStore::for_device(), app.as_str()).unwrap_or_else(|error| {
@@ -773,7 +775,7 @@ pub fn stack_mode_now(app: &AppType) -> bool {
 
 /// 在 Stack 名单里（不管什么模式）。
 pub fn is_member(app: &AppType, provider_id: &str) -> Result<bool, AppError> {
-    if !supports_stack(app) {
+    if !app.spec().stack {
         return Ok(false);
     }
     Ok(state::stack(&DeviceStore::for_device(), app.as_str())?.is_member(provider_id))
@@ -882,7 +884,7 @@ pub fn resolve_member(
     let Some(provider_id) = stack.keys.get(key) else {
         return Ok(Err(StackMiss::Unknown));
     };
-    let provider = db.get_provider_by_id(provider_id, app.as_str())?;
+    let provider = db.get_provider_by_id(provider_id, app)?;
     let Some(provider) = provider else {
         return Ok(Err(StackMiss::Deleted));
     };
@@ -1027,7 +1029,8 @@ fn resolve_desktop(
         }
     }
     let find = |key: &str, provider_id: &str| -> Result<bool, AppError> {
-        let Some(provider) = db.get_provider_by_id(provider_id, app.as_str())? else {
+        // 读不出来的成员发布不了模型，和不在库里一样不算命中，不拖累其余成员。
+        let Some(Ok(provider)) = db.read_provider(app, provider_id)? else {
             return Ok(false);
         };
         Ok(desktop_models(key, &provider)
@@ -1300,7 +1303,8 @@ mod tests {
             models,
             vec![
                 StackModel {
-                    id: "ccs-zhipu.glm-5.2[1M]".to_string(),
+                    id: "ccs-zhipu.glm-5.2[1m]".to_string(),
+                    // upstream 保留行里配置的原值（存量 [1M] 大小写不动）
                     upstream: "glm-5.2[1M]".to_string(),
                     name: "GLM 5.2".to_string(),
                     display_name: "GLM 5.2(Zhipu)".to_string(),
@@ -1416,15 +1420,15 @@ mod tests {
             summary,
             vec![
                 (
-                    "ccs-kimi.kimi-k3[1M]".to_string(),
-                    "kimi-k3[1M]".to_string(),
+                    "ccs-kimi.kimi-k3[1m]".to_string(),
+                    "kimi-k3[1m]".to_string(),
                     "Kimi K3(Kimi)".to_string(),
                     true,
                     256_000,
                 ),
                 (
-                    "ccs-kimi.kimi-k3-thinking[1M]".to_string(),
-                    "kimi-k3-thinking[1M]".to_string(),
+                    "ccs-kimi.kimi-k3-thinking[1m]".to_string(),
+                    "kimi-k3-thinking[1m]".to_string(),
                     "kimi-k3-thinking(Kimi)".to_string(),
                     true,
                     256_000,
@@ -1487,7 +1491,7 @@ mod tests {
             ),
             provider("gone", "Gone", None, json!({ "ANTHROPIC_MODEL": "g-1" })),
         ] {
-            db.save_provider("claude", &row).unwrap();
+            db.save_provider(&AppType::Claude, &row).unwrap();
         }
         state::update(&store, |live| {
             let claude = live.apps.entry("claude".to_string()).or_default();
@@ -1552,7 +1556,7 @@ mod tests {
         let default = claude_route_default("ccs-", &members(Some("zhipu"))).unwrap();
         assert_eq!(
             (default.id.as_str(), default.name.as_str()),
-            ("ccs-zhipu.glm-5.2[1M]", "glm-5.2")
+            ("ccs-zhipu.glm-5.2[1m]", "glm-5.2")
         );
 
         // 界面上标出路由那家，它的模型 id 照常列出。
@@ -1577,6 +1581,33 @@ mod tests {
         );
     }
 
+    fn break_row(db: &Database, app: &str, id: &str) {
+        db.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE providers SET meta = '{' WHERE app_type = ?1 AND id = ?2",
+                [app, id],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_member_is_left_out_and_the_others_still_publish_and_resolve() {
+        let fx = fixture();
+        break_row(&fx.db, "claude", "zhipu");
+        let stack = state::stack(&fx.store, "claude").unwrap();
+
+        let members =
+            super::members(&configured_prefix(), &fx.db, &AppType::Claude, &stack, None).unwrap();
+        let ids: Vec<&str> = members.iter().map(|m| m.provider.id.as_str()).collect();
+        assert_eq!(ids, ["kimi"]);
+        assert_eq!(
+            hit(resolve_in(&fx, AppType::Claude, "ccs-kimi.kimi-k3")).0,
+            "kimi"
+        );
+    }
+
     #[test]
     fn the_default_is_the_first_model_of_the_routes_list() {
         let fx = fixture();
@@ -1592,7 +1623,7 @@ mod tests {
                 { "model": "kimi-k3" }
             ]),
         );
-        fx.db.save_provider("claude", &kimi).unwrap();
+        fx.db.save_provider(&AppType::Claude, &kimi).unwrap();
         let stack = state::stack(&fx.store, "claude").unwrap();
         let published =
             published_members("ccs-", &fx.db, &AppType::Claude, &stack, Some("kimi")).unwrap();
@@ -1610,7 +1641,7 @@ mod tests {
             vec![
                 "ccs-kimi.kimi-k3-mini".to_string(),
                 "ccs-kimi.kimi-k3".to_string(),
-                "ccs-zhipu.glm-5.2[1M]".to_string(),
+                "ccs-zhipu.glm-5.2[1m]".to_string(),
             ]
         );
     }
@@ -1638,12 +1669,12 @@ mod tests {
                 "opus": "not-in-list",
             }),
         );
-        fx.db.save_provider("claude", &kimi).unwrap();
+        fx.db.save_provider(&AppType::Claude, &kimi).unwrap();
         let stack = state::stack(&fx.store, "claude").unwrap();
         let published =
             published_members("ccs-", &fx.db, &AppType::Claude, &stack, Some("kimi")).unwrap();
         let roles = claude_route_roles("ccs-", &published).unwrap();
-        assert_eq!(roles.haiku.id, "ccs-kimi.kimi-k3-mini[1M]");
+        assert_eq!(roles.haiku.id, "ccs-kimi.kimi-k3-mini[1m]");
         assert_eq!(roles.haiku.name, "K3 Mini");
         // 未配的 sonnet/fable 与配了但查不到的 opus 都回落第一模型。
         for tier in [&roles.sonnet, &roles.opus, &roles.fable] {
@@ -1668,7 +1699,7 @@ mod tests {
             ),
             json!({ "haiku": "kimi-k3-mini" }),
         );
-        fx.db.save_provider("claude", &kimi).unwrap();
+        fx.db.save_provider(&AppType::Claude, &kimi).unwrap();
         let stack = state::stack(&fx.store, "claude").unwrap();
         let published =
             published_members("ccs-", &fx.db, &AppType::Claude, &stack, Some("kimi")).unwrap();
@@ -1771,7 +1802,7 @@ mod tests {
             "config": "model = \"deepseek-v4-flash\"\n",
             "modelCatalog": { "models": [{ "model": "deepseek-v4-pro" }] },
         });
-        fx.db.save_provider("codex", &deepseek).unwrap();
+        fx.db.save_provider(&AppType::Codex, &deepseek).unwrap();
         state::update(&fx.store, |live| {
             let stack = &mut live.apps.entry("codex".to_string()).or_default().stack;
             stack.members = vec!["ds".to_string()];
@@ -1909,7 +1940,7 @@ mod tests {
     fn encode_roundtrip_custom_prefix() {
         assert_eq!(
             encode("G.", &AppType::Claude, "cc", "m", true),
-            "G.cc.m[1M]"
+            "G.cc.m[1m]"
         );
         assert_eq!(encode("G.", &AppType::Codex, "cc", "m", false), "G.cc.m");
         assert_eq!(encode_short("G.", &AppType::Claude, "cc"), "G.cc");
@@ -1975,7 +2006,7 @@ mod tests {
                 { "model": "kimi-k3" }
             ]),
         );
-        fx.db.save_provider("claude", &kimi).unwrap();
+        fx.db.save_provider(&AppType::Claude, &kimi).unwrap();
         assert_eq!(
             hit(resolve_in(&fx, AppType::Claude, "ccs-kimi")).1,
             "kimi-k3-mini"
@@ -1991,7 +2022,7 @@ mod tests {
             "config": "model = \"deepseek-v4-flash\"\n",
             "modelCatalog": { "models": [{ "model": "deepseek-v4-pro" }] },
         });
-        fx.db.save_provider("codex", &deepseek).unwrap();
+        fx.db.save_provider(&AppType::Codex, &deepseek).unwrap();
         state::update(&fx.store, |live| {
             let stack = &mut live.apps.entry("codex".to_string()).or_default().stack;
             stack.members = vec!["ds".to_string()];
@@ -2012,7 +2043,7 @@ mod tests {
     fn short_form_member_without_default_model_misses() {
         let fx = fixture();
         let bare = provider("bare", "Bare", None, json!({}));
-        fx.db.save_provider("claude", &bare).unwrap();
+        fx.db.save_provider(&AppType::Claude, &bare).unwrap();
         state::update(&fx.store, |live| {
             let stack = &mut live.apps.entry("claude".to_string()).or_default().stack;
             stack.members.push("bare".to_string());
@@ -2167,7 +2198,7 @@ mod tests {
 
         let db = Database::memory().unwrap();
         db.save_provider(
-            "claude",
+            &AppType::Claude,
             &provider(
                 "kimi",
                 "Kimi",
@@ -2277,7 +2308,7 @@ mod tests {
                 ),
                 card("gone", "Gone", &[("claude-sonnet-5", "g-1", None, false)]),
             ] {
-                db.save_provider("claude-desktop", &row).unwrap();
+                db.save_provider(&AppType::ClaudeDesktop, &row).unwrap();
             }
             state::update(&store, |live| {
                 let desktop = live.apps.entry("claude-desktop".to_string()).or_default();
@@ -2433,6 +2464,20 @@ mod tests {
         }
 
         #[test]
+        fn unreadable_rows_neither_resolve_nor_break_the_other_ids() {
+            let fx = fixture();
+            // zhipu 是名单里的路由那家；gone 是移除了的成员，查不到时才会去读它。
+            for id in ["zhipu", "gone"] {
+                super::break_row(&fx.db, "claude-desktop", id);
+            }
+            let app = AppType::ClaudeDesktop;
+            let kimi = encode(&configured_prefix(), &app, "kimi", "kimi-k3", false);
+            assert_eq!(hit(resolve_in(&fx, app.clone(), &kimi)).0, "kimi");
+            let gone = encode(&configured_prefix(), &app, "gone", "g-1", false);
+            assert_eq!(miss(resolve_in(&fx, app, &gone)), StackMiss::Unknown);
+        }
+
+        #[test]
         fn ids_resolve_to_the_member_and_never_fall_back_to_the_route() {
             let fx = fixture();
             let app = AppType::ClaudeDesktop;
@@ -2493,7 +2538,7 @@ mod tests {
             };
             for key in ["relay-484", "relay-1944"] {
                 let row = card(key, key, &[("claude-sonnet-5", "kimi-k3", None, false)]);
-                fx.db.save_provider("claude-desktop", &row).unwrap();
+                fx.db.save_provider(&AppType::ClaudeDesktop, &row).unwrap();
             }
             state::update(&fx.store, |live| {
                 let desktop = live.apps.entry("claude-desktop".to_string()).or_default();

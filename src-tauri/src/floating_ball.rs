@@ -1147,8 +1147,8 @@ pub fn build_sections(
         if !app_settings.is_sidebar_visible(&app_type) {
             continue;
         }
-        let providers = app_state.db.get_all_providers(app_type.as_str())?;
-        let current_provider_id = if app_type.is_additive_mode() {
+        let providers = app_state.db.get_all_providers(&app_type)?;
+        let current_provider_id = if app_type.spec().additive {
             None
         } else {
             crate::mode::current::provider_for(

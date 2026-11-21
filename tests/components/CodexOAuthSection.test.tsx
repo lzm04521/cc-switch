@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
+import { renderWithQueryClient } from "../utils/testQueryClient";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CodexOAuthSection } from "@/components/providers/forms/CodexOAuthSection";
@@ -135,7 +136,8 @@ describe("CodexOAuthSection", () => {
   });
 
   it("renders account quota in Auth Center", () => {
-    render(<AuthCenterPanel />);
+    // fork 定式：AuthCenterPanel 走 useSettingsQuery，裸 render 缺 QueryClient
+    renderWithQueryClient(<AuthCenterPanel />);
 
     expect(mocks.renderAccountQuota).toHaveBeenCalledWith("account-1");
     expect(mocks.renderAccountQuota).toHaveBeenCalledWith("account-2");

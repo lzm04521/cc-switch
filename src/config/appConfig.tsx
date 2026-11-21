@@ -1,7 +1,10 @@
 import React from "react";
 import type { AppId } from "@/lib/api/types";
-import type { PiFamilyAppId } from "@/lib/api/pi";
 import type { VisibleApps } from "@/types";
+import { APP_IDS } from "./appSpecs";
+
+// fork: 消费点历史上从本模块取 APP_IDS，re-export 保持兼容
+export { APP_IDS };
 import {
   ClaudeIcon,
   CodexIcon,
@@ -17,45 +20,13 @@ export interface AppConfig {
   badgeClass: string;
 }
 
-export const APP_IDS: AppId[] = [
-  "claude",
-  "claude-desktop",
-  "codex",
-  "gemini",
-  "grokbuild",
-  "opencode",
-  "openclaw",
-  "hermes",
-  "pi",
-  "mcode",
-  "kimi",
-  "dsh",
-  "agy",
-  "omp",
-  "copilot",
-  "zcode",
-  "workbuddy",
-];
+export const DEFAULT_VISIBLE_APPS = Object.fromEntries(
+  APP_IDS.map((app) => [app, true]),
+) as VisibleApps;
 
-export const DEFAULT_VISIBLE_APPS: VisibleApps = {
-  claude: true,
-  "claude-desktop": true,
-  codex: true,
-  gemini: true,
-  grokbuild: true,
-  opencode: true,
-  openclaw: true,
-  hermes: true,
-  dsh: true,
-  pi: true,
-  mcode: true,
-  kimi: true,
-  zcode: false, // 默认不显示，需用户手动启用
-  workbuddy: false, // 默认不显示，需用户手动启用（同 zcode）
-  agy: true,
-  omp: true,
-  copilot: true,
-};
+// fork: Zcode 与 WorkBuddy 默认不显示，需用户手动启用（覆盖上游的全 true 派生）
+DEFAULT_VISIBLE_APPS.zcode = false;
+DEFAULT_VISIBLE_APPS.workbuddy = false;
 
 /**
  * 侧栏显示集合（fork）：逐 app 取 `sidebarApps ?? visibleApps ?? DEFAULT_VISIBLE_APPS`。
@@ -191,13 +162,6 @@ export const ADDITIVE_APP_IDS: AdditiveAppId[] = [
 
 export function isAdditiveAppId(appId: string): appId is AdditiveAppId {
   return (ADDITIVE_APP_IDS as string[]).includes(appId);
-}
-
-/** Oh My Pi 是 Pi 的分支：供应商表单、启用状态和用量脚本命令与 Pi 共用。 */
-export const PI_FAMILY_APP_IDS: PiFamilyAppId[] = ["pi", "omp"];
-
-export function isPiFamilyApp(appId: string): appId is PiFamilyAppId {
-  return (PI_FAMILY_APP_IDS as string[]).includes(appId);
 }
 
 /**

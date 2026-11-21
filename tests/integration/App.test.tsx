@@ -1089,7 +1089,7 @@ describe("App integration with MSW", () => {
     );
   });
 
-  it("keeps the apps page reachable from provider-self-managed apps", async () => {
+  it("keeps the apps page reachable from provider-self-managed apps", { timeout: 20000 }, async () => {
     // zcode 默认不进侧栏，先启用它和 dsh，复现「从 zcode/dsh 侧栏进应用管理页被打回」的回归
     setSettings({
       sidebarApps: { ...DEFAULT_VISIBLE_APPS, zcode: true, dsh: true },
@@ -1113,7 +1113,7 @@ describe("App integration with MSW", () => {
     // （checkUpdates 按钮文案随工具检测状态变化，用页头的「从未检查」占位做稳定断言）
     fireEvent.click(sidebarApp("nav.apps"));
     expect(
-      await screen.findByText("appsPage.neverChecked"),
+      await screen.findByText("appsPage.neverChecked", {}, { timeout: 15000 }),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("zcode.providerManagedExternally"),

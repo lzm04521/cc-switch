@@ -23,10 +23,13 @@ vi.mock("@/components/AgyAccountQuotaFooter", () => ({
     <span data-testid="agy-account-quota">{accountId}</span>
   ),
 }));
-const platform = vi.hoisted(() => ({ mac: true }));
+const platform = vi.hoisted(() => ({ mac: true, win: false }));
 vi.mock("@/lib/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/platform")>()),
   isMac: () => platform.mac,
+  // 上游 v4.0.33 起 Windows 也能切 agy 账号；不压 isWindows 时本机 Windows 跑
+  // 「不能切号平台」用例会假失败（canSwitchAgyAccount = isMac || isWindows）
+  isWindows: () => platform.win,
 }));
 vi.mock("@/lib/query/failover", () => ({
   useProviderHealth: () => ({ data: undefined }),
