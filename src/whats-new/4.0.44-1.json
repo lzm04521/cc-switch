@@ -1,0 +1,33 @@
+{
+  "version": "4.0.44-1",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增 ZCode、CodeBuddy 支持：供应商、MCP、Skills、用量",
+      "zh-TW": "新增 ZCode、CodeBuddy 支援：供應商、MCP、Skills、用量",
+      "en": "Added ZCode and CodeBuddy support: providers, MCP, Skills and usage",
+      "ja": "ZCode、CodeBuddy 対応：プロバイダー、MCP、Skills、使用量を追加"
+    },
+    {
+      "type": "new",
+      "zh": "新增插件页面，管理各 AI 命令行工具的插件",
+      "zh-TW": "新增外掛頁面，管理各 AI 命令列工具的外掛",
+      "en": "New Plugins page for managing plugins of AI CLI tools",
+      "ja": "AI CLI ツールのプラグインを管理するページを追加"
+    },
+    {
+      "type": "improve",
+      "zh": "数据库与路由更快，备份可设大小上限",
+      "zh-TW": "資料庫與路由更快，備份可設大小上限",
+      "en": "Faster database and routing; backups can have a size limit",
+      "ja": "データベースとルーティングを高速化、バックアップに容量上限"
+    },
+    {
+      "type": "fix",
+      "zh": "同步上游累积修复：用量重复计算、主窗口白条等",
+      "zh-TW": "同步上游累積修復：用量重複計算、主視窗白條等",
+      "en": "Synced upstream fixes: usage double-counting, window layout issues",
+      "ja": "上流の修正を同期：使用量の二重計上、メイン画面の不具合など"
+    }
+  ]
+}
