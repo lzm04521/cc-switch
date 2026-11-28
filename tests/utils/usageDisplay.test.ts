@@ -51,9 +51,7 @@ describe("formatUsageDataSummary", () => {
 });
 
 describe("aggregateSummaries", () => {
-  const appSummary = (
-    overrides: Partial<UsageSummary>,
-  ): UsageSummary => ({
+  const appSummary = (overrides: Partial<UsageSummary>): UsageSummary => ({
     totalRequests: 0,
     totalCost: "0",
     totalInputTokens: 0,
@@ -75,10 +73,7 @@ describe("aggregateSummaries", () => {
     ]);
     expect(merged.streamOutputTokens).toBe(1100);
     expect(merged.streamGenMs).toBe(60_000);
-    expect(merged.avgTokensPerSecond).toBeCloseTo(
-      (1100 * 1000) / 60_000,
-      9,
-    );
+    expect(merged.avgTokensPerSecond).toBeCloseTo((1100 * 1000) / 60_000, 9);
   });
 
   it("returns null avg when no app has computable rows", () => {

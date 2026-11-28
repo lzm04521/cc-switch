@@ -78,12 +78,11 @@ export const DIRECTORY_APPS = [
     syncsLive: false,
   },
   {
-    // fork: Zcode 接入（zcode_config.rs，后端 get_zcode_override_dir 消费）
     app: "zcode",
     field: "zcodeConfigDir",
     defaultFolder: ".zcode",
     placeholderKey: "settings.browsePlaceholderZcode",
-    syncsLive: false,
+    syncsLive: true,
   },
 ] as const satisfies readonly {
   app: AppId;

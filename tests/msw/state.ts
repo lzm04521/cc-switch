@@ -78,13 +78,14 @@ const createDefaultProviders = (): ProvidersByApp => ({
   hermes: {},
   pi: {},
   mcode: {},
-  zcode: {},
-  workbuddy: {},
   kimi: {},
   dsh: {},
   agy: {},
   omp: {},
   copilot: {},
+  workbuddy: {},
+  codebuddy: {},
+  zcode: {},
 });
 
 const createDefaultCurrent = (): CurrentProviderState => ({
@@ -98,13 +99,14 @@ const createDefaultCurrent = (): CurrentProviderState => ({
   hermes: "",
   pi: "",
   mcode: "",
-  zcode: "",
-  workbuddy: "",
   kimi: "",
   dsh: "",
   agy: "",
   omp: "",
   copilot: "",
+  workbuddy: "",
+  codebuddy: "",
+  zcode: "",
 });
 
 let providers = createDefaultProviders();

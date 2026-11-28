@@ -24,8 +24,8 @@ export const DEFAULT_VISIBLE_APPS = Object.fromEntries(
   APP_IDS.map((app) => [app, true]),
 ) as VisibleApps;
 
-// fork: Zcode 与 WorkBuddy 默认不显示，需用户手动启用（覆盖上游的全 true 派生）
-DEFAULT_VISIBLE_APPS.zcode = false;
+// fork: WorkBuddy 默认不显示，需用户手动启用（覆盖上游的全 true 派生）。
+// ZCode 自上游 v4.0.44 正式接入后跟随上游默认可见。
 DEFAULT_VISIBLE_APPS.workbuddy = false;
 
 /**
@@ -82,6 +82,7 @@ export const SKILLS_APP_IDS: AppId[] = [
   "copilot",
   "zcode",
   "workbuddy",
+  "codebuddy",
 ];
 
 export type ProxyAppId = Extract<
@@ -145,6 +146,8 @@ export type AdditiveAppId = Extract<
   | "omp"
   | "copilot"
   | "workbuddy"
+  | "codebuddy"
+  | "zcode"
 >;
 
 export const ADDITIVE_APP_IDS: AdditiveAppId[] = [
@@ -158,6 +161,8 @@ export const ADDITIVE_APP_IDS: AdditiveAppId[] = [
   "omp",
   "copilot",
   "workbuddy",
+  "codebuddy",
+  "zcode",
 ];
 
 export function isAdditiveAppId(appId: string): appId is AdditiveAppId {
@@ -197,6 +202,7 @@ export const MCP_APP_IDS: McpAppId[] = [
   "copilot",
   "zcode",
   "workbuddy",
+  "codebuddy",
 ];
 
 export function isMcpAppId(appId: string): appId is McpAppId {
@@ -329,6 +335,21 @@ export const APP_ICON_MAP: Record<AppId, AppConfig> = {
       "bg-teal-500/10 ring-1 ring-teal-500/20 hover:bg-teal-500/20 text-teal-600 dark:text-teal-400",
     badgeClass:
       "bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 border-0 gap-1.5",
+  },
+  codebuddy: {
+    label: "CodeBuddy",
+    icon: (
+      <ProviderIcon
+        icon="codebuddy"
+        name="CodeBuddy"
+        size={14}
+        showFallback={false}
+      />
+    ),
+    activeClass:
+      "bg-blue-500/10 ring-1 ring-blue-500/20 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400",
+    badgeClass:
+      "bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 border-0 gap-1.5",
   },
   agy: {
     label: "Antigravity",

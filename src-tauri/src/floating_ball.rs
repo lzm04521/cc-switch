@@ -1138,7 +1138,7 @@ pub fn build_sections(
         // 悬浮球（快速切换入口）不展示这几类分组
         if matches!(
             app_type,
-            crate::app_config::AppType::Zcode
+            crate::app_config::AppType::ZCode
                 | crate::app_config::AppType::Dsh
                 | crate::app_config::AppType::WorkBuddy
         ) {

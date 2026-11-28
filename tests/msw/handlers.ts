@@ -110,6 +110,14 @@ export const handlers = [
     success(getLiveProviderIds("openclaw")),
   ),
 
+  // 上游 v4.0.44 的 ZCode 命令：累加式供应商，从 live 配置读已写入的供应商 id
+  http.post(`${TAURI_ENDPOINT}/get_zcode_live_provider_ids`, () =>
+    success(getLiveProviderIds("zcode")),
+  ),
+  http.post(`${TAURI_ENDPOINT}/import_zcode_providers_from_live`, () =>
+    success(0),
+  ),
+
   http.post(`${TAURI_ENDPOINT}/get_openclaw_default_model`, () =>
     success({ primary: null, fallback: [] }),
   ),
@@ -198,6 +206,9 @@ export const handlers = [
     });
   }),
 
+  http.post(`${TAURI_ENDPOINT}/cancel_session_content_search`, () =>
+    success(null),
+  ),
   http.post(`${TAURI_ENDPOINT}/clear_session_index`, () => success(true)),
 
   http.post(`${TAURI_ENDPOINT}/get_session_messages`, async ({ request }) => {
@@ -285,6 +296,11 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/restart_app`, () => success(true)),
 
   http.post(`${TAURI_ENDPOINT}/get_settings`, () => success(getSettings())),
+  http.post(`${TAURI_ENDPOINT}/get_copilot_vscode_targets`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/sync_copilot_vscode`, () => success(null)),
+  http.post(`${TAURI_ENDPOINT}/get_copilot_vscode_sync_status`, () =>
+    success({ pending: false, error: null }),
+  ),
 
   http.post(`${TAURI_ENDPOINT}/check_env_conflicts`, () => success([])),
 
@@ -658,13 +674,19 @@ export const handlers = [
       error: null,
     }),
   ),
-  http.post(`${TAURI_ENDPOINT}/get_tool_versions`, () =>
-    success([]),
-  ),
-  http.post(`${TAURI_ENDPOINT}/list_tool_installations`, () =>
-    success([]),
-  ),
+  // fork: 三个上游命令的空 mock（缺 mock 表现为超时而非报错）
+  http.post(`${TAURI_ENDPOINT}/get_tool_versions`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/list_tool_installations`, () => success([])),
   http.post(`${TAURI_ENDPOINT}/get_config_status`, () =>
     success({ exists: false, path: "" }),
+  ),
+  // 授权中心的 CodeBuddy 分区一打开就读本机登录状态：默认没装 / 没登录
+  http.post(`${TAURI_ENDPOINT}/codebuddy_account_live`, () =>
+    success({
+      state: "none",
+      account_id: null,
+      label: null,
+      domain: null,
+    }),
   ),
 ];

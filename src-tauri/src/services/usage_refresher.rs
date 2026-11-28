@@ -72,7 +72,7 @@ async fn run_refresh_cycle(
     let mut due = Vec::new();
     for app_type in AppType::all() {
         // zcode / dsh 的 provider 由应用内自管，cc-switch 不查询（与悬浮球/托盘口径一致）
-        if matches!(app_type, AppType::Zcode | AppType::Dsh) {
+        if matches!(app_type, AppType::ZCode | AppType::Dsh) {
             continue;
         }
         if !sidebar_settings.is_sidebar_visible(&app_type) {

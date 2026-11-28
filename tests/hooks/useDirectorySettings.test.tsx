@@ -75,8 +75,8 @@ describe("useDirectorySettings", () => {
       if (app === "dsh") return "/remote/dsh";
       if (app === "pi") return "/remote/pi";
       if (app === "omp") return "/remote/omp";
-      if (app === "hermes") return "/remote/hermes";
-      return "/remote/zcode";
+      if (app === "zcode") return "/remote/zcode";
+      return "/remote/hermes";
     });
     selectConfigDirectoryMock.mockReset();
   });

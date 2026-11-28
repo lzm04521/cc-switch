@@ -24,23 +24,20 @@ import type { Provider, VisibleApps } from "@/types";
 import { KNOWN_APP_TYPES, type AppTypeFilter } from "@/types/usage";
 import type { EnvConflict } from "@/types/env";
 import type { SubscriptionQuota } from "@/types/subscription";
-import {
-  providersQueryOptions,
-  proxyKeys,
-  useProvidersQuery,
-  useSettingsQuery,
-} from "@/lib/query";
-import {
-  piApi,
-  providersApi,
-  settingsApi,
-  type AppId,
-  type ProviderSwitchEvent,
-} from "@/lib/api";
+import { invalidateGrokCliLoginCaches } from "@/lib/query/subscription";
+import { providersQueryOptions, useProvidersQuery } from "@/lib/query/queries";
+import { useSettingsQuery } from "@/lib/query/settings";
+import { proxyKeys } from "@/lib/query/proxy";
+import { piApi } from "@/lib/api/pi";
+import { providersApi } from "@/lib/api/providers";
+import { settingsApi } from "@/lib/api/settings";
+import type { AppId, ProviderSwitchEvent } from "@/lib/api";
 import { checkAllEnvConflicts, checkEnvConflicts } from "@/lib/api/env";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import { useCopilotVscodeSyncNotifications } from "@/hooks/useCopilotVscodeSyncStatus";
 import { openclawKeys, useOpenClawHealth } from "@/hooks/useOpenClaw";
 import { hermesKeys, useOpenHermesWebUI } from "@/hooks/useHermes";
+import { zcodeKeys } from "@/hooks/useZcode";
 import { hermesApi } from "@/lib/api/hermes";
 import type { ProviderEditorSave } from "@/lib/api/providers";
 import { useProxyStatus } from "@/hooks/useProxyStatus";
@@ -129,6 +126,7 @@ import {
   useDisableCurrentOmoSlim,
 } from "@/lib/query/omo";
 import { invalidatePiProviderCaches, usePiCurrentState } from "@/lib/query/pi";
+import { refreshAdditiveLiveState as refreshAdditiveLiveStateFor } from "@/lib/query/additiveLiveState";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
 import {
   DEFAULT_VISIBLE_APPS,
@@ -290,6 +288,7 @@ function App() {
   }, [currentView]);
 
   const { data: settingsData } = useSettingsQuery();
+  useCopilotVscodeSyncNotifications(settingsData?.copilotVscode);
   // Windows 一律去掉系统标题栏，用页头里的应用内窗口按钮；Linux 由设置决定
   const useAppWindowControls =
     isWindows() || (isLinux() && (settingsData?.useAppWindowControls ?? false));
@@ -367,28 +366,13 @@ function App() {
   // 新增页和编辑页共用的表单很大，启动后空闲时先拉好（编辑页在 EditProviderHost 里预取）
   useEffect(() => preloadOnIdle(loadAddProviderDialog), []);
 
-  // zcode 的 provider 由应用内自管：切换时把视图重定向到允许的功能页。
-  // dsh 已随上游 v4.0.22 全量接管、workbuddy 已随上游 v4.0.31 全量接管
-  // （provider/账号/用量/会话），两者退出 fork 视图白名单，仅 dsh 保留非代理边界。apps / usage / auth 是 v4 全局页（应用管理、用量统计、授权中心），
-  // 与当前应用无关且侧栏入口对所有应用显示，任何应用下都允许停留
+  // 非代理边界：dsh（上游 v4.0.22 全量接管）与 zcode（上游 v4.0.44 正式接入）都不走本地
+  // 代理，切换时把代理专属的视图重定向回供应商页；其余功能页（供应商 / skills / 提示词 /
+  // MCP / 会话 / 设置）都可用。workbuddy 已随上游 v4.0.31 全量接管且无此边界，不在名单里。
+  // apps / usage / auth 是 v4 全局页（应用管理、用量统计、授权中心），与当前应用无关且
+  // 侧栏入口对所有应用显示，任何应用下都允许停留
   useEffect(() => {
-    if (activeApp === "dsh") {
-      const allowed: View[] = [
-        "providers",
-        "skills",
-        "skillsDiscovery",
-        "prompts",
-        "mcp",
-        "sessions",
-        "settings",
-        "apps",
-        "usage",
-        "auth",
-      ];
-      if (!allowed.includes(currentView)) setCurrentView("providers");
-      return;
-    }
-    if (activeApp === "zcode") {
+    if (activeApp === "dsh" || activeApp === "zcode") {
       const allowed: View[] = [
         "providers",
         "skills",
@@ -584,6 +568,10 @@ function App() {
               await queryClient.invalidateQueries({
                 queryKey: ["managed-auth-status", "claude_official"],
               });
+            }
+            if (event.appType === "grokbuild") {
+              // 托盘切卡同样可能把 Grok CLI 原登录收成新账号、换成绑定的号
+              await invalidateGrokCliLoginCaches(queryClient);
             }
             // 切换会顺带刷新托管 ChatGPT 账号的令牌（托盘切换也一样）：
             // 重查停在失败上的账号额度，免得主界面一直显示旧的「登录过期」
@@ -937,7 +925,8 @@ function App() {
           activeApp === "kimi" ||
           activeApp === "agy" ||
           activeApp === "copilot" ||
-          activeApp === "workbuddy"
+          activeApp === "workbuddy" ||
+          activeApp === "codebuddy"
         )
           return;
         const conflicts = await checkEnvConflicts(activeApp);
@@ -1047,6 +1036,10 @@ function App() {
 
   useTrayNavigation((navigation) => {
     const navigate = () => {
+      if (navigation.page) {
+        openPage(navigation.page);
+        return;
+      }
       if (navigation.section) {
         openSettings(navigation.section);
         return;
@@ -1157,43 +1150,11 @@ function App() {
     editorSave?: ProviderEditorSave;
   }) => {
     await updateProvider(provider, originalId, editorSave);
-    editProviderStore.close();
   };
 
   // 累加式应用的「已添加」和「默认」都现读客户端文件，移除前后重读一遍
-  const refreshAdditiveLiveState = async (app: AppId) => {
-    if (appHas(app, "piFamily")) {
-      await invalidatePiProviderCaches(queryClient, app);
-    } else if (app === "opencode") {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["opencodeLiveProviderIds"],
-        }),
-        queryClient.invalidateQueries({ queryKey: ["opencodeDefaultModel"] }),
-      ]);
-    } else if (app === "openclaw") {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: openclawKeys.liveProviderIds,
-        }),
-        queryClient.invalidateQueries({ queryKey: openclawKeys.defaultModel }),
-        queryClient.invalidateQueries({ queryKey: openclawKeys.health }),
-      ]);
-    } else if (app === "hermes") {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: hermesKeys.liveProviderIds }),
-        queryClient.invalidateQueries({ queryKey: hermesKeys.modelConfig }),
-      ]);
-    } else if (
-      app === "mcode" ||
-      app === "dsh" ||
-      app === "kimi" ||
-      app === "copilot" ||
-      app === "workbuddy"
-    ) {
-      await queryClient.invalidateQueries({ queryKey: ["providers", app] });
-    }
-  };
+  const refreshAdditiveLiveState = (app: AppId) =>
+    refreshAdditiveLiveStateFor(queryClient, app);
 
   const handleConfirmAction = async () => {
     if (!confirmAction) return;
@@ -1259,6 +1220,10 @@ function App() {
   };
 
   const handleDuplicateProvider = async (provider: Provider) => {
+    // CodeBuddy's provider key is the model id sent upstream and is locked in
+    // the editor, so a "-copy" key would be an unusable model. Cards hide the
+    // action; this guards any other caller.
+    if (activeApp === "codebuddy") return;
     if (
       activeApp === "opencode" &&
       provider.category !== "omo" &&
@@ -1310,6 +1275,7 @@ function App() {
       activeApp === "opencode" ||
       activeApp === "openclaw" ||
       activeApp === "hermes" ||
+      activeApp === "zcode" ||
       activeApp === "pi" ||
       activeApp === "omp"
     ) {
@@ -1331,15 +1297,20 @@ function App() {
                     queryKey: hermesKeys.liveProviderIds,
                     queryFn: () => providersApi.getHermesLiveProviderIds(),
                   })
-                : (
-                    await queryClient.ensureQueryData({
-                      queryKey: [activeApp, "currentState"],
-                      queryFn: () =>
-                        piApi.getCurrentState(
-                          activeApp === "omp" ? "omp" : "pi",
-                        ),
+                : activeApp === "zcode"
+                  ? await queryClient.ensureQueryData({
+                      queryKey: zcodeKeys.liveProviderIds,
+                      queryFn: () => providersApi.getZCodeLiveProviderIds(),
                     })
-                  ).enabledProviderIds;
+                  : (
+                      await queryClient.ensureQueryData({
+                        queryKey: [activeApp, "currentState"],
+                        queryFn: () =>
+                          piApi.getCurrentState(
+                            activeApp === "omp" ? "omp" : "pi",
+                          ),
+                      })
+                    ).enabledProviderIds;
       } catch (error) {
         console.error(
           "[App] Failed to load live provider IDs for duplication",
@@ -1392,6 +1363,9 @@ function App() {
         provider.id,
         Object.keys(providers),
       );
+      duplicatedProvider.addToLive = false;
+    } else if (activeApp === "agy") {
+      // Copy the launch profile without switching the global agy login.
       duplicatedProvider.addToLive = false;
     } else if (activeApp === "copilot") {
       // 自带模型卡的 id 就是 providers.json 里的供应商名，副本另起一个；官方卡仍用随机 id。
@@ -1713,18 +1687,8 @@ function App() {
   };
 
   const renderProviderList = () => {
-    // zcode 的 provider 由应用内自管，cc-switch 不提供
-    // 新增/路由/统计等管理功能，仅展示一条提示。
-    // dsh 已随上游 v4.0.22、workbuddy 已随上游 v4.0.31 全量接管，走正常列表流程。
-    if (activeApp === "zcode") {
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <p className="max-w-md text-sm leading-relaxed text-fg-2">
-            {t("zcode.providerManagedExternally")}
-          </p>
-        </div>
-      );
-    }
+    // dsh（上游 v4.0.22）、workbuddy（上游 v4.0.31）、zcode（上游 v4.0.44）均已全量接管，
+    // 走正常的（累加式）供应商列表流程。
     if (modeAppId) {
       const startupFailure = startupFailures.find(
         (failure) => failure.appType === modeAppId,

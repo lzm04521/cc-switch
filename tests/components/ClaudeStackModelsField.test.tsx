@@ -17,9 +17,7 @@ const FormShell = ({ children }: PropsWithChildren) => {
 // fork：聚合只读预览列与后端 stack::encode / stack::display_name 必须一致
 // （id 无 claude 段、显示名英文括号无空格、简称回退在 ProviderForm 侧拼好传入）。
 const renderField = (
-  props: Partial<
-    React.ComponentProps<typeof ClaudeStackModelsField>
-  > = {},
+  props: Partial<React.ComponentProps<typeof ClaudeStackModelsField>> = {},
 ) =>
   render(
     <FormShell>
@@ -65,7 +63,8 @@ describe("ClaudeStackModelsField 聚合只读预览列", () => {
   });
 });
 
-describe("ClaudeStackModelsField model picker", () => {  it("keeps checked rows untouched, removes unchecked ones and appends new picks", () => {
+describe("ClaudeStackModelsField model picker", () => {
+  it("keeps checked rows untouched, removes unchecked ones and appends new picks", () => {
     const first = createClaudeStackModelRow({
       model: "glm-5.2[1m]",
       displayName: "GLM",
@@ -180,9 +179,7 @@ describe("ClaudeStackModelsField 设为默认模型", () => {
     expect(defaultStar).toBeDisabled();
     expect(defaultStar).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "设为默认模型" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "设为默认模型" }));
     expect(onRowsChange).toHaveBeenCalledTimes(1);
     const [rows] = onRowsChange.mock.calls[0];
     expect(rows).toHaveLength(2);

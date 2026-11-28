@@ -54,7 +54,11 @@ import { useUsageEventBridge } from "@/hooks/useUsageEventBridge";
 import { useUsageAutoRefresh } from "@/hooks/useUsageAutoRefresh";
 import { usageApi } from "@/lib/api/usage";
 import { proxyApi } from "@/lib/api/proxy";
-import { isProxyAppId, resolveSidebarApps } from "@/config/appConfig";
+import {
+  isProxyAppId,
+  orderAppIds,
+  resolveSidebarApps,
+} from "@/config/appConfig";
 import { getUsageRangePresetLabel, resolveUsageRange } from "@/lib/usageRange";
 import { cn } from "@/lib/utils";
 import { UsageHero } from "./UsageHero";
@@ -149,10 +153,11 @@ function useStatsAppTypes(): {
 } {
   const { data: settings } = useSettingsQuery();
   const sidebar = resolveSidebarApps(settings);
-  // 非代理但有会话用量导入的应用（上游 dsh/omp 导入），不查路由模式直接列出
-  const sessionUsageApps: AppType[] = (["dsh", "omp"] as AppType[]).filter(
-    (app) => sidebar[app],
-  );
+  // 非代理但有会话用量导入的应用，不查路由模式直接列出
+  // （codebuddy / zcode 的会话用量导入自上游 v4.0.41 / v4.0.44 起）
+  const sessionUsageApps: AppType[] = (
+    ["dsh", "omp", "codebuddy", "zcode"] as AppType[]
+  ).filter((app) => sidebar[app]);
   const candidates = KNOWN_APP_TYPES.filter((app) => isProxyAppId(app));
   const modeQueries = useQueries({
     queries: candidates.map((app) => ({
@@ -161,6 +166,11 @@ function useStatsAppTypes(): {
       enabled: sidebar[app],
     })),
   });
+  // chips 跟随「应用」页拖出来的顺序（吸收上游 #10006）；过滤语义仍是 fork 的侧栏 + 路由模式
+  const rank = new Map(
+    orderAppIds(settings?.appOrder).map((app, index) => [app, index] as const),
+  );
+  const position = (app: AppType) => rank.get(app) ?? Number.MAX_SAFE_INTEGER;
   const appTypes = [
     ...candidates.filter((app, i) => {
       if (!sidebar[app]) return false;
@@ -168,7 +178,7 @@ function useStatsAppTypes(): {
       return mode === "route" || mode === "stack";
     }),
     ...sessionUsageApps,
-  ];
+  ].sort((a, b) => position(a) - position(b));
   const pendingApps = candidates.filter(
     (app, i) => sidebar[app] && !modeQueries[i]?.data,
   );
@@ -620,7 +630,7 @@ export function UsageDashboard({
   // 上游「只列应用页可见应用」的意图由其中的侧栏过滤承担
   const appFilterIndicator = useSlidingIndicator<HTMLDivElement>(
     '[aria-pressed="true"]',
-    appType,
+    `${appType}:${statsAppTypes.join(",")}`,
   );
   const chipClass = (pressed: boolean) =>
     cn(

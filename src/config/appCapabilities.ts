@@ -100,12 +100,25 @@ export const APP_CAPABILITIES: Record<AppId, AppCapabilities> = {
     failover: false,
     universal: false,
   }),
-  // ZCode providers are managed in-app; it keeps the shared skills, prompts,
-  // MCP, and sessions surfaces without the proxy/universal integrations.
+  // ZCode (upstream v4.0.44): additive providers written to provider_config.json,
+  // with skills, prompts, MCP, sessions and imported usage; no CCS proxy data
+  // plane. fork: tray/floating-ball rows stay off (same as dsh / workbuddy).
   zcode: generic({
     proxy: false,
     failover: false,
     universal: false,
+    tray: false,
+    defaultModel: false,
+  }),
+  // CodeBuddy (upstream v4.0.41): additive models in models.json with official
+  // account switching; skills, prompts, MCP, sessions and imported usage; no
+  // CCS proxy data plane. fork: tray/floating-ball rows stay off (same as dsh).
+  codebuddy: generic({
+    proxy: false,
+    failover: false,
+    universal: false,
+    tray: false,
+    defaultModel: false,
   }),
   // DeepSeek Harness (upstream v4.0.22): fully managed — additive providers
   // with official account sign-in, profile-patch MCP (cordis.patch.yml),

@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 // 其余模型类型从 `session_manager::model` 引用
 pub use model::SessionMessage;
 use providers::{
-    agy, claude, codex, copilot, dsh, gemini, grokbuild, hermes, kimi, mcode, omp, openclaw,
-    opencode, pi, workbuddy, zcode,
+    agy, claude, codebuddy, codex, copilot, dsh, gemini, grokbuild, hermes, kimi, mcode, omp,
+    openclaw, opencode, pi, workbuddy, zcode,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,7 +97,7 @@ pub(crate) struct SessionScan {
 pub(crate) fn scan_sessions_with_status() -> SessionScan {
     use providers::utils::ScanStatus;
     type Scanner = fn(&mut ScanStatus) -> Vec<SessionMeta>;
-    let scanners: [(&str, Scanner); 16] = [
+    let scanners: [(&str, Scanner); 17] = [
         ("codex", codex::scan_sessions_with_status),
         ("claude", claude::scan_sessions_with_status),
         ("opencode", opencode::scan_sessions_with_status),
@@ -114,6 +114,7 @@ pub(crate) fn scan_sessions_with_status() -> SessionScan {
         ("dsh", |_| dsh::scan_sessions()),
         ("agy", |_| agy::scan_sessions()),
         ("workbuddy", |_| workbuddy::scan_sessions()),
+        ("codebuddy", |_| codebuddy::scan_sessions()),
         ("zcode", |_| zcode::scan_sessions()),
     ];
     let mut scan = SessionScan {
@@ -163,8 +164,9 @@ pub fn load_messages(provider_id: &str, source_path: &str) -> Result<Vec<Session
     if provider_id == "hermes" && source_path.starts_with("sqlite:") {
         return hermes::load_messages_sqlite(source_path);
     }
-    if provider_id == "zcode" && source_path.starts_with("sqlite:") {
-        return zcode::load_messages_sqlite(source_path);
+    // ZCode 的会话源形如 `zcode:<sessionId>`，读的是自己的 SQLite
+    if provider_id == "zcode" {
+        return zcode::load_messages(source_path);
     }
 
     let path = Path::new(source_path);
@@ -178,10 +180,10 @@ pub fn load_messages(provider_id: &str, source_path: &str) -> Result<Vec<Session
         "grokbuild" => grokbuild::load_messages(path),
         "hermes" => hermes::load_messages(path),
         "pi" => pi::load_messages(path),
-        // zcode 只有 SQLite 源（无文件版消息目录），上面已处理
         "kimi" => kimi::load_messages(path),
         "omp" => omp::load_messages(path),
         "copilot" => copilot::load_messages(path),
+        "codebuddy" => codebuddy::load_messages(path),
         "dsh" => dsh::load_messages(path),
         "workbuddy" => workbuddy::load_messages(path),
         _ => Err(format!("Unsupported provider: {provider_id}")),
@@ -250,10 +252,21 @@ fn delete_session_source(
                 .into(),
         );
     }
+    if provider_id == "codebuddy" {
+        return Err(
+            "Manage this session in CodeBuddy: background jobs, teammates and file history refer to its transcript"
+                .into(),
+        );
+    }
     if provider_id == "mcode" {
         return Err(
             "Delete this session in MCode so its runtime state and history are removed together"
                 .into(),
+        );
+    }
+    if provider_id == "zcode" {
+        return Err(
+            "Delete this session in ZCode so its history and usage records stay consistent".into(),
         );
     }
     // SQLite sessions bypass the file-based deletion path
@@ -262,9 +275,6 @@ fn delete_session_source(
     }
     if provider_id == "hermes" && source_path.starts_with("sqlite:") {
         return hermes::delete_session_sqlite(session_id, source_path);
-    }
-    if provider_id == "zcode" && source_path.starts_with("sqlite:") {
-        return zcode::delete_session_sqlite(session_id, source_path);
     }
 
     let roots = provider_roots(provider_id)?;
@@ -317,6 +327,7 @@ fn provider_roots(provider_id: &str) -> Result<Vec<PathBuf>, String> {
         "hermes" => vec![crate::hermes_config::get_hermes_dir().join("sessions")],
         "pi" => pi::session_roots(),
         "kimi" => kimi::session_roots(),
+        "codebuddy" => codebuddy::session_roots(),
         "dsh" => dsh::session_roots(),
         "workbuddy" => workbuddy::session_roots(),
         "agy" => agy::session_roots(),

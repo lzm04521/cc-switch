@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,16 +9,14 @@ import {
   resetUsageSyncClockForTests,
 } from "@/components/usage/UsageDashboard";
 import { DEFAULT_VISIBLE_APPS } from "@/config/appConfig";
+import { APP_IDS } from "@/config/appSpecs";
 import { KNOWN_APP_TYPES } from "@/types/usage";
 import { server } from "../msw/server";
 
 const TAURI_ENDPOINT = "http://tauri.local";
 
 /** 按应用返回模式（attached 随 mode 推导）；未覆盖的应用 direct。 */
-function mockAppModes(
-  modes: Record<string, string>,
-  pending: string[] = [],
-) {
+function mockAppModes(modes: Record<string, string>, pending: string[] = []) {
   server.use(
     http.post(`${TAURI_ENDPOINT}/get_app_mode`, async ({ request }) => {
       const { appType } = (await request.json()) as { appType: string };
@@ -184,11 +182,14 @@ vi.mock("@/lib/query/proxy", () => ({
 
 const renderDashboard = (props: ComponentProps<typeof UsageDashboard> = {}) => {
   const queryClient = createTestQueryClient();
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <UsageDashboard {...props} />
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <UsageDashboard {...props} />
+      </QueryClientProvider>,
+    ),
+    queryClient,
+  };
 };
 
 const openSettings = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -383,9 +384,7 @@ describe("UsageDashboard", () => {
 
     // Two products, two filters: the chip must query appType "omp" and must
     // not be confused with Pi's.
-    await user.click(
-      await screen.findByRole("button", { name: "Oh My Pi" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Oh My Pi" }));
 
     await waitFor(() =>
       expect(useProviderStatsMock).toHaveBeenLastCalledWith(
@@ -398,7 +397,9 @@ describe("UsageDashboard", () => {
       expect.objectContaining({ appType: "omp" }),
     );
     // fork 语义：Pi 非代理应用不进 chips；omp 靠会话用量导入显示，不与 Pi 混淆
-    expect(screen.queryByRole("button", { name: "Pi" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Pi" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Oh My Pi", pressed: true }),
     ).toBeInTheDocument();
@@ -416,9 +417,11 @@ describe("UsageDashboard", () => {
     );
   });
 
-  // 上游 711a4127 的「只列应用页可见应用」测试不适用：fork 的应用 chips 走
-  // useStatsAppTypes（侧栏可见 + 路由/聚合模式），选中应用越界时由
-  // pendingApps 守卫重置为 all，不存在「隐藏但保留选中」路径。
+  // 上游 711a4127 / #10006 基于 filterApps（只按 visibleApps 过滤、隐藏仍保留选中、
+  // Claude Desktop 折叠进 Claude Code）的 8 个筛选用例不适用于 fork：fork 的 chips 走
+  // useStatsAppTypes（侧栏可见 + 路由/聚合模式 + 会话用量导入应用），选中应用越界时
+  // 由 pendingApps 守卫重置为 all。#10006 的「顺序跟随应用页拖拽」已吸收进
+  // useStatsAppTypes，覆盖见下方 describe("UsageDashboard app chips filter")。
 
   const scopeTrigger = () =>
     screen.getByRole("button", {
@@ -787,7 +790,9 @@ describe("UsageDashboard app chips filter (sidebar + mode)", () => {
     expect(
       screen.queryByRole("button", { name: "Codex" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Pi" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Pi" }),
+    ).not.toBeInTheDocument();
     // 「全部」恒显
     expect(
       screen.getByRole("button", { name: "usage.appFilter.all" }),
@@ -811,6 +816,37 @@ describe("UsageDashboard app chips filter (sidebar + mode)", () => {
     expect(
       screen.queryByRole("button", { name: "Gemini CLI" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("orders chips by the app order dragged on the Apps page", async () => {
+    // 吸收上游 #10006：过滤仍是 fork 的「侧栏 + 路由模式」，顺序跟随「应用」页的 appOrder。
+    // 真实拖拽保存的是完整顺序；把 Gemini / Codex / Claude 拖到最前，其余保持默认序。
+    const moved = new Set(["gemini", "codex", "claude"]);
+    mockAppModes({ claude: "route", codex: "route", gemini: "stack" });
+    mockSettings({
+      visibleApps: { ...DEFAULT_VISIBLE_APPS },
+      appOrder: [
+        "gemini",
+        "codex",
+        "claude",
+        ...APP_IDS.filter((app) => !moved.has(app)),
+      ],
+    });
+    renderDashboard();
+
+    await waitFor(() => {
+      const group = screen.getByRole("group", {
+        name: "usage.appFilter.label",
+      });
+      const names = within(group)
+        .getAllByRole("button")
+        .slice(1)
+        .map((button) => button.getAttribute("aria-label"));
+      // 走路由 / 聚合模式的三个应用按 appOrder 排在最前；其后是总会列出的
+      // 四个「不走代理但有会话用量」的应用（dsh / omp / codebuddy / zcode）
+      expect(names.slice(0, 3)).toEqual(["Gemini CLI", "Codex", "Claude Code"]);
+      expect(names).toHaveLength(7);
+    });
   });
 
   it("selected appType resets to all when filtered out", async () => {

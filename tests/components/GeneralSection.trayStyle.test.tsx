@@ -94,8 +94,10 @@ describe("GeneralSection floating ball switch", () => {
       name: "settings.general.trayStyle",
     });
     expect(
-      Boolean(ballSwitch.compareDocumentPosition(styleGroup) &
-        Node.DOCUMENT_POSITION_FOLLOWING),
+      Boolean(
+        ballSwitch.compareDocumentPosition(styleGroup) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
     ).toBe(true);
     fireEvent.click(ballSwitch);
     expect(onAutoSave).toHaveBeenCalledWith({

@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use rusqlite::{params, OptionalExtension, Row};
 
 const MCP_SERVER_SELECT: &str =
-    "SELECT id, name, server_config, description, homepage, docs, tags, enabled_claude, enabled_codex, enabled_gemini, enabled_grokbuild, enabled_opencode, enabled_hermes, enabled_mcode, enabled_pi, enabled_agy, enabled_kimi, enabled_omp, enabled_dsh, enabled_copilot, enabled_workbuddy, enabled_zcode FROM mcp_servers";
+    "SELECT id, name, server_config, description, homepage, docs, tags, enabled_claude, enabled_codex, enabled_gemini, enabled_grokbuild, enabled_opencode, enabled_hermes, enabled_mcode, enabled_pi, enabled_agy, enabled_kimi, enabled_omp, enabled_dsh, enabled_copilot, enabled_workbuddy, enabled_codebuddy, enabled_zcode FROM mcp_servers";
 
 fn row_to_mcp_server(row: &Row<'_>) -> rusqlite::Result<(String, McpServer)> {
     let id: String = row.get(0)?;
@@ -50,7 +50,8 @@ fn row_to_mcp_server(row: &Row<'_>) -> rusqlite::Result<(String, McpServer)> {
                 dsh: row.get(18)?,
                 copilot: row.get(19)?,
                 workbuddy: row.get(20)?,
-                zcode: row.get(21)?,
+                codebuddy: row.get(21)?,
+                zcode: row.get(22)?,
             },
             description,
             homepage,
@@ -77,8 +78,8 @@ fn mcp_flag_column(app: &AppType) -> Option<&'static str> {
         AppType::Pi => Some("enabled_pi"),
         AppType::Omp => Some("enabled_omp"),
         AppType::Agy => Some("enabled_agy"),
-        // fork: Zcode 接入
-        AppType::Zcode => Some("enabled_zcode"),
+        AppType::Codebuddy => Some("enabled_codebuddy"),
+        AppType::ZCode => Some("enabled_zcode"),
         AppType::ClaudeDesktop | AppType::OpenClaw => None,
     }
 }
@@ -193,8 +194,8 @@ impl Database {
         conn.execute(
             "INSERT OR REPLACE INTO mcp_servers (
                 id, name, server_config, description, homepage, docs, tags,
-                enabled_claude, enabled_codex, enabled_gemini, enabled_grokbuild, enabled_opencode, enabled_hermes, enabled_mcode, enabled_pi, enabled_agy, enabled_kimi, enabled_omp, enabled_dsh, enabled_copilot, enabled_workbuddy, enabled_zcode
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+                enabled_claude, enabled_codex, enabled_gemini, enabled_grokbuild, enabled_opencode, enabled_hermes, enabled_mcode, enabled_pi, enabled_agy, enabled_kimi, enabled_omp, enabled_dsh, enabled_copilot, enabled_workbuddy, enabled_codebuddy, enabled_zcode
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 server.id,
                 server.name,
@@ -220,6 +221,7 @@ impl Database {
                 server.apps.dsh,
                 server.apps.copilot,
                 server.apps.workbuddy,
+                server.apps.codebuddy,
                 server.apps.zcode,
             ],
         )
@@ -346,32 +348,6 @@ mod tests {
                 .expect("server exists");
             assert_eq!(returned.apps, original.apps);
         }
-    }
-
-    #[test]
-    fn zcode_flag_roundtrip() {
-        let db = Database::memory().expect("create memory db");
-        db.save_mcp_server(&test_server()).expect("seed server");
-
-        let enabled = db
-            .update_mcp_server_app_enabled("shared-server", &AppType::Zcode, true)
-            .expect("enable zcode")
-            .expect("server exists");
-        assert!(enabled.apps.zcode);
-        assert!(enabled.apps.gemini);
-
-        let stored = db
-            .get_all_mcp_servers()
-            .expect("read servers")
-            .shift_remove("shared-server")
-            .expect("stored server");
-        assert!(stored.apps.zcode);
-
-        let disabled = db
-            .update_mcp_server_app_enabled("shared-server", &AppType::Zcode, false)
-            .expect("disable zcode")
-            .expect("server exists");
-        assert!(!disabled.apps.zcode);
     }
 
     #[test]

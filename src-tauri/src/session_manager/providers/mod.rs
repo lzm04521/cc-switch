@@ -14,9 +14,10 @@ mod opencode_blocks;
 pub mod pi;
 mod pi_blocks;
 pub(crate) mod utils;
-pub mod zcode;
 
+pub mod codebuddy;
 pub mod dsh;
 pub mod kimi;
 pub mod mcode;
 pub mod workbuddy;
+pub mod zcode;

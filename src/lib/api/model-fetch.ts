@@ -11,6 +11,9 @@ const GENESIS_CHAT_MODELS_URL = `${GENESIS_ORIGIN}/v1/models?type=chat`;
 export interface FetchedModel {
   id: string;
   ownedBy: string | null;
+  billing?: { auto_discount?: number };
+  /** Marker for the Copilot virtual Auto entry; it is not an upstream model. */
+  isCopilotAuto?: boolean;
   /** 上游 /v1/models 返回的上下文窗口（token 数）。未返回时为 undefined。 */
   contextLength?: number;
 }

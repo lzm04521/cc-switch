@@ -26,6 +26,10 @@ macro_rules! app_flags {
             #[serde(default)]
             pub copilot: bool,
             #[serde(default)]
+            pub codebuddy: bool,
+            #[serde(default)]
+            pub zcode: bool,
+            #[serde(default)]
             pub claude: bool,
             #[serde(default)]
             pub codex: bool,
@@ -41,14 +45,11 @@ macro_rules! app_flags {
             pub pi: bool,
             #[serde(default)]
             pub omp: bool,
-            // fork: Zcode 接入（zcode_config.rs / mcp/zcode.rs），zcode 尾部追加
-            #[serde(default)]
-            pub zcode: bool,
         }
 
         impl $name {
             /// [`Self::enabled_apps`] 的顺序：同步、移除都按它走，不要随意调整
-            const ORDER: [AppType; 15] = [
+            const ORDER: [AppType; 16] = [
                 AppType::Claude,
                 AppType::Codex,
                 AppType::Gemini,
@@ -59,11 +60,12 @@ macro_rules! app_flags {
                 AppType::Dsh,
                 AppType::Kimi,
                 AppType::WorkBuddy,
+                AppType::Codebuddy,
                 AppType::Mcode,
                 AppType::Hermes,
                 AppType::Pi,
                 AppType::Omp,
-                AppType::Zcode,
+                AppType::ZCode,
             ];
 
             fn slot(&mut self, app: &AppType) -> Option<&mut bool> {
@@ -82,14 +84,15 @@ macro_rules! app_flags {
                     AppType::Agy => Some(&mut self.agy),
                     AppType::Copilot => Some(&mut self.copilot),
                     AppType::WorkBuddy => Some(&mut self.workbuddy),
-                    AppType::Zcode => Some(&mut self.zcode),
+                    AppType::Codebuddy => Some(&mut self.codebuddy),
+                    AppType::ZCode => Some(&mut self.zcode),
                     AppType::OpenClaw | AppType::ClaudeDesktop => None,
                 }
             }
 
             /// 检查指定应用是否启用
             pub fn is_enabled_for(&self, app: &AppType) -> bool {
-                // 只维护一张 `slot` 映射表；读取时复制 14 个 bool 换取不写第二张表
+                // 只维护一张 `slot` 映射表；读取时复制 16 个 bool 换取不写第二张表
                 self.clone().slot(app).is_some_and(|enabled| *enabled)
             }
 
@@ -254,12 +257,6 @@ pub struct McpRoot {
     /// Hermes MCP 配置（实际使用 config.yaml）
     #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
     pub hermes: McpConfig,
-    /// ZCode MCP 配置（实际使用 ~/.zcode/cli/config.json 的 mcp.servers）
-    #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
-    pub zcode: McpConfig,
-    /// DSH MCP 配置（实际使用 profiles/web/cordis.patch.yml 插件条目，仅导入兼容保留）
-    #[serde(default, skip_serializing_if = "McpConfig::is_empty")]
-    pub dsh: McpConfig,
 }
 
 impl Default for McpRoot {
@@ -276,8 +273,6 @@ impl Default for McpRoot {
             opencode: McpConfig::default(),
             openclaw: McpConfig::default(),
             hermes: McpConfig::default(),
-            zcode: McpConfig::default(),
-            dsh: McpConfig::default(),
         }
     }
 }
@@ -313,10 +308,6 @@ pub struct PromptRoot {
     pub openclaw: PromptConfig,
     #[serde(default)]
     pub hermes: PromptConfig,
-    #[serde(default)]
-    pub zcode: PromptConfig,
-    #[serde(default)]
-    pub dsh: PromptConfig,
 }
 
 use crate::config::{copy_file, get_app_config_dir, get_app_config_path, write_json_file};
@@ -340,10 +331,11 @@ pub enum AppType {
     Kimi,
     Dsh,
     Agy,
-    Zcode,
     Omp,
     Copilot,
     WorkBuddy,
+    Codebuddy,
+    ZCode,
 }
 
 /// 一个应用支持哪些功能。每个应用都在 [`AppType::spec`] 里写全每一项，新增应用时漏写
@@ -484,10 +476,16 @@ impl AppType {
                 route_mode: false,
                 stack: false,
             },
-            // fork: Zcode（skills/prompts/MCP/sessions，不走 provider 切换与本地代理）
-            AppType::Zcode => AppSpec {
+            AppType::Codebuddy => AppSpec {
+                id: "codebuddy",
+                additive: true,
+                local_proxy: false,
+                route_mode: false,
+                stack: false,
+            },
+            AppType::ZCode => AppSpec {
                 id: "zcode",
-                additive: false,
+                additive: true,
                 local_proxy: false,
                 route_mode: false,
                 stack: false,
@@ -499,8 +497,33 @@ impl AppType {
         self.spec().id
     }
 
+    /// 应用全称（产品名，不翻译）。Claude 与 Claude Desktop、Pi 与 Oh My Pi
+    /// 必须能区分，用户可见的错误文案和托盘菜单都用它，不要另建映射。
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            AppType::Claude => "Claude Code",
+            AppType::ClaudeDesktop => "Claude Desktop",
+            AppType::Codex => "Codex",
+            AppType::Gemini => "Gemini CLI",
+            AppType::GrokBuild => "Grok Build",
+            AppType::OpenCode => "OpenCode",
+            AppType::OpenClaw => "OpenClaw",
+            AppType::Hermes => "Hermes",
+            AppType::Pi => "Pi",
+            AppType::Mcode => "MiniMax Code",
+            AppType::Kimi => "Kimi Code",
+            AppType::Dsh => "DeepSeek Harness",
+            AppType::WorkBuddy => "WorkBuddy",
+            AppType::Agy => "Antigravity",
+            AppType::Omp => "Oh My Pi",
+            AppType::Copilot => "Copilot CLI",
+            AppType::Codebuddy => "CodeBuddy",
+            AppType::ZCode => "ZCode",
+        }
+    }
+
     /// 所有应用，按默认顺序
-    pub const ALL: [AppType; 17] = [
+    pub const ALL: [AppType; 18] = [
         AppType::Claude,
         AppType::ClaudeDesktop,
         AppType::Codex,
@@ -517,8 +540,8 @@ impl AppType {
         AppType::Omp,
         AppType::Copilot,
         AppType::WorkBuddy,
-        // fork: zcode 尾部追加定式
-        AppType::Zcode,
+        AppType::Codebuddy,
+        AppType::ZCode,
     ];
 
     pub fn all() -> impl Iterator<Item = AppType> {
@@ -551,16 +574,17 @@ impl FromStr for AppType {
             "kimi" | "kimi-code" => Ok(AppType::Kimi),
             "dsh" | "deepseek-harness" => Ok(AppType::Dsh),
             "agy" | "antigravity" | "antigravity-cli" => Ok(AppType::Agy),
-            "zcode" => Ok(AppType::Zcode),
             "omp" | "oh-my-pi" | "oh_my_pi" | "ohmypi" => Ok(AppType::Omp),
             "copilot" | "copilot-cli" | "github-copilot" | "github-copilot-cli" => {
                 Ok(AppType::Copilot)
             }
             "workbuddy" | "work-buddy" | "work_buddy" => Ok(AppType::WorkBuddy),
+            "codebuddy" | "codebuddy-code" | "codebuddy_code" => Ok(AppType::Codebuddy),
+            "zcode" | "z-code" | "z_code" => Ok(AppType::ZCode),
             other => Err(AppError::localized(
                 "unsupported_app",
-                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, zcode, copilot, workbuddy。"),
-                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, zcode, copilot, workbuddy."),
+                format!("不支持的应用标识: '{other}'。可选值: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode。"),
+                format!("Unsupported app id: '{other}'. Allowed: claude, claude-desktop, codex, gemini, grokbuild, opencode, openclaw, hermes, pi, mcode, kimi, dsh, agy, omp, copilot, workbuddy, codebuddy, zcode."),
             )),
         }
     }
@@ -586,9 +610,6 @@ pub struct CommonConfigSnippets {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes: Option<String>,
-
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub zcode: Option<String>,
 }
 
 /// 多应用配置结构（向后兼容）
@@ -631,7 +652,6 @@ impl Default for MultiAppConfig {
         apps.insert("opencode".to_string(), ProviderManager::default());
         apps.insert("openclaw".to_string(), ProviderManager::default());
         apps.insert("hermes".to_string(), ProviderManager::default());
-        apps.insert("zcode".to_string(), ProviderManager::default());
         apps.insert("agy".to_string(), ProviderManager::default());
         apps.insert("copilot".to_string(), ProviderManager::default());
 
@@ -800,7 +820,6 @@ impl MultiAppConfig {
         Self::auto_import_prompt_if_exists(&mut config, AppType::OpenCode)?;
         Self::auto_import_prompt_if_exists(&mut config, AppType::OpenClaw)?;
         Self::auto_import_prompt_if_exists(&mut config, AppType::Hermes)?;
-        Self::auto_import_prompt_if_exists(&mut config, AppType::Zcode)?;
 
         Ok(config)
     }
@@ -825,7 +844,6 @@ impl MultiAppConfig {
             || !self.prompts.opencode.prompts.is_empty()
             || !self.prompts.openclaw.prompts.is_empty()
             || !self.prompts.hermes.prompts.is_empty()
-            || !self.prompts.zcode.prompts.is_empty()
         {
             return Ok(false);
         }
@@ -841,7 +859,6 @@ impl MultiAppConfig {
             AppType::OpenCode,
             AppType::OpenClaw,
             AppType::Hermes,
-            AppType::Zcode,
         ] {
             // 复用已有的单应用导入逻辑
             if Self::auto_import_prompt_if_exists(self, app)? {
@@ -922,11 +939,12 @@ impl MultiAppConfig {
             | AppType::Mcode
             | AppType::Kimi
             | AppType::Dsh
+            | AppType::ZCode
             | AppType::Agy
             | AppType::Omp
             | AppType::Copilot
-            | AppType::WorkBuddy => return Ok(false),
-            AppType::Zcode => &mut config.prompts.zcode.prompts,
+            | AppType::WorkBuddy
+            | AppType::Codebuddy => return Ok(false),
         };
 
         prompts.insert(id, prompt);
@@ -968,17 +986,18 @@ impl MultiAppConfig {
                 AppType::Gemini => &self.mcp.gemini.servers,
                 AppType::GrokBuild => continue,
                 AppType::OpenCode => &self.mcp.opencode.servers,
-                AppType::Dsh => continue, // dsh 走 cordis.patch.yml 插件条目，无旧结构可迁移
                 AppType::OpenClaw => continue, // OpenClaw MCP is still in development, skip
-                AppType::Hermes => continue, // Hermes didn't exist in v3.6.x, skip
+                AppType::Hermes => continue,   // Hermes didn't exist in v3.6.x, skip
                 AppType::Pi
                 | AppType::Mcode
                 | AppType::Kimi
-                | AppType::Omp
+                | AppType::Dsh
+                | AppType::ZCode
                 | AppType::Agy
-                | AppType::Copilot => continue, // Pi didn't exist in v3.6.x, skip
-                AppType::Zcode => continue, // ZCode didn't exist in v3.6.x, skip
-                AppType::WorkBuddy => continue, // WorkBuddy didn't exist in v3.6.x, skip
+                | AppType::Omp
+                | AppType::Copilot
+                | AppType::WorkBuddy
+                | AppType::Codebuddy => continue, // Pi didn't exist in v3.6.x, skip
             };
 
             for (id, entry) in old_servers {
@@ -1131,47 +1150,6 @@ mod tests {
         for app in AppType::all() {
             assert_eq!(app.as_str().parse::<AppType>().unwrap(), app);
         }
-    }
-
-    #[test]
-    fn app_type_zcode_roundtrip_and_modes() {
-        assert_eq!("zcode".parse::<AppType>().unwrap(), AppType::Zcode);
-        assert_eq!(AppType::Zcode.as_str(), "zcode");
-        // zcode 的 provider 由 zcode 应用内自管，不参与 cc-switch 的 additive 回导
-        assert!(!AppType::Zcode.spec().additive);
-        // all() 必须包含 zcode
-        assert!(AppType::all().any(|app| app == AppType::Zcode));
-    }
-
-    #[test]
-    fn mcp_apps_zcode_defaults_false_and_toggles() {
-        let apps = McpApps::default();
-        assert!(!apps.zcode);
-        // 旧数据反序列化（无 zcode 字段）必须兼容
-        let legacy: McpApps = serde_json::from_str(r#"{"claude":true}"#).expect("legacy json");
-        assert!(legacy.claude);
-        assert!(!legacy.zcode);
-
-        let mut apps = McpApps::default();
-        apps.set_enabled_for(&AppType::Zcode, true);
-        assert!(apps.is_enabled_for(&AppType::Zcode));
-        assert!(apps.enabled_apps().contains(&AppType::Zcode));
-        assert!(!apps.is_empty());
-    }
-
-    #[test]
-    fn skill_apps_zcode_defaults_false_and_toggles() {
-        let apps = SkillApps::default();
-        assert!(!apps.zcode);
-        let legacy: SkillApps = serde_json::from_str(r#"{"claude":true}"#).expect("legacy json");
-        assert!(legacy.claude);
-        assert!(!legacy.zcode);
-
-        let mut apps = SkillApps::default();
-        apps.set_enabled_for(&AppType::Zcode, true);
-        assert!(apps.is_enabled_for(&AppType::Zcode));
-        assert!(apps.enabled_apps().contains(&AppType::Zcode));
-        assert!(!apps.is_empty());
     }
 
     #[test]

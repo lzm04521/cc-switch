@@ -128,16 +128,19 @@ describe.each(["footer", "collapsed card"] as const)(
     it.each([
       { appId: "claude" as const, isCurrent: true, isInConfig: true },
       { appId: "opencode" as const, isCurrent: true, isInConfig: true },
-    ])("refreshes every minute for the active provider (%j)", async (options) => {
-      await renderUsage(options);
-      expect(query).toHaveBeenCalledTimes(1);
-      expect(query).toHaveBeenCalledWith("usage-provider", options.appId);
+    ])(
+      "refreshes every minute for the active provider (%j)",
+      async (options) => {
+        await renderUsage(options);
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(query).toHaveBeenCalledWith("usage-provider", options.appId);
 
-      await advance(60_000);
-      expect(query).toHaveBeenCalledTimes(2);
-      await advance(60_000);
-      expect(query).toHaveBeenCalledTimes(3);
-    });
+        await advance(60_000);
+        expect(query).toHaveBeenCalledTimes(2);
+        await advance(60_000);
+        expect(query).toHaveBeenCalledTimes(3);
+      },
+    );
 
     it.each([
       { appId: "claude" as const, isCurrent: false },

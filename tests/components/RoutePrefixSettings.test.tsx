@@ -102,9 +102,7 @@ describe("RoutePrefixSettings 粘性会话开关（fork 五项优化 D4）", () 
 
   it("保存失败回滚为开", async () => {
     const failing = vi.fn(async () => false);
-    render(
-      <RoutePrefixSettings {...baseProps} onAutoSave={failing} />,
-    );
+    render(<RoutePrefixSettings {...baseProps} onAutoSave={failing} />);
     fireEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(failing).toHaveBeenCalledTimes(1));
     // 保存失败：回滚为开

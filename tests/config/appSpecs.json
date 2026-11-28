@@ -112,8 +112,15 @@
     "stack": false
   },
   {
+    "id": "codebuddy",
+    "additive": true,
+    "localProxy": false,
+    "routeMode": false,
+    "stack": false
+  },
+  {
     "id": "zcode",
-    "additive": false,
+    "additive": true,
     "localProxy": false,
     "routeMode": false,
     "stack": false
