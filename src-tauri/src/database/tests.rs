@@ -738,7 +738,7 @@ fn migration_from_v3_8_schema_v1_to_current_schema_v3() {
     let proxy_rows: i64 = conn
         .query_row("SELECT COUNT(*) FROM proxy_config", [], |r| r.get(0))
         .expect("count proxy_config rows");
-    assert_eq!(proxy_rows, 4);
+    assert_eq!(proxy_rows, 5);
 
     // model_pricing 应具备默认数据（迁移时会 seed）
     let pricing_rows: i64 = conn
@@ -1715,9 +1715,9 @@ fn migration_from_v24_adds_copilot_and_workbuddy_flags_without_changing_dsh_stat
 
     Database::apply_schema_migrations_on_conn(&conn).expect("upgrade v28 database");
     // fork v28 → v29（Copilot）→ v30（WorkBuddy）→ v31（技能仓库多站点）
-    // → v32（CodeBuddy）→ v33（ZCode）
+    // → v32（CodeBuddy）→ v33（ZCode）→ v34（Antigravity 代理配置）
     assert_eq!(Database::get_user_version(&conn).unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 33);
+    assert_eq!(SCHEMA_VERSION, 34);
     for table in ["mcp_servers", "skills"] {
         let flags: (bool, bool, bool, bool) = conn
             .query_row(
@@ -1760,8 +1760,8 @@ fn migration_from_v31_adds_codebuddy_flag_without_duplicating_columns() {
 
     Database::apply_schema_migrations_on_conn(&conn).expect("upgrade v31 database");
 
-    assert_eq!(Database::get_user_version(&conn).unwrap(), 33);
-    assert_eq!(SCHEMA_VERSION, 33);
+    assert_eq!(Database::get_user_version(&conn).unwrap(), SCHEMA_VERSION);
+    assert_eq!(SCHEMA_VERSION, 34);
     for table in ["mcp_servers", "skills"] {
         for column in ["enabled_codebuddy", "enabled_zcode"] {
             let occurrences: i64 = conn

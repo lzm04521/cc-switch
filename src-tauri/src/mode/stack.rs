@@ -52,6 +52,10 @@ const CODEX_SEPARATOR: &str = ".";
 /// 里放不下 key 和模型名，只放数字；末尾 8 位数字会被当成日期剥掉，所以是 6 位。`fable` 前缀让
 /// Desktop 给出 effort 选择器，内嵌的 Claude Code 不会因此把它当成真的 Fable。
 const DESKTOP_PREFIX: &str = "claude-fable-ccs-";
+/// Antigravity 的 Stack 模型 id（fork 定制）：`<prefix><key>.<model>`，与 Claude / Codex
+/// 同构 `.` 分隔（上游是 `ccs-<key>--<model>`）。`.` 为 URL 路径合法字符且 key 经 slug
+/// 保证不含 `.`，解码无歧义；推理强度变体的 `@<档位>` 叠在最后：`<prefix><key>.<model>@high`。
+const AGY_SEPARATOR: &str = ".";
 const DESKTOP_CODE_DIGITS: usize = 6;
 
 /// key 的最大长度：只是为了模型 id 不至于太长。
@@ -173,14 +177,15 @@ fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// Stack 模型 id：Claude 与 Codex 同构 `<prefix><key>.<model>`（fork 定制）。Claude 的上游是
-/// 1M 窗口时末尾带 `[1m]`（上游 v4.0.37 起小写，Claude Code 不区分大小写，存量 `[1m]` 照常
-/// 可用），Claude Code 才按 1M 计算；Claude Desktop 的 1M 写在模型条目里
+/// Stack 模型 id：Claude、Codex 与 Antigravity 同构 `<prefix><key>.<model>`（fork 定制）。
+/// Claude 的上游是 1M 窗口时末尾带 `[1m]`（上游 v4.0.37 起小写，Claude Code 不区分大小写，存量
+/// `[1M]` 照常可用），Claude Code 才按 1M 计算；Claude Desktop 的 1M 写在模型条目里
 /// （`supports1m` + `prefer1m`），id 不带标记。
 pub fn encode(prefix: &str, app: &AppType, key: &str, model: &str, one_m: bool) -> String {
     match app {
         AppType::Codex => format!("{prefix}{key}{CODEX_SEPARATOR}{model}"),
         AppType::ClaudeDesktop => format!("{DESKTOP_PREFIX}{}", desktop_code(key, model)),
+        AppType::Agy => format!("{prefix}{key}{AGY_SEPARATOR}{model}"),
         _ => {
             let marker = if one_m { ONE_M_MARKER_FOR_CLIENT } else { "" };
             format!("{prefix}{key}{CLAUDE_SEPARATOR}{model}{marker}")
@@ -230,9 +235,9 @@ pub enum Decoded<'a> {
     Code(&'a str),
 }
 
-/// 按客户端的格式解码模型 id：`<prefix>` 开头（Claude 与 Codex 同构 `.` 分隔）。带前缀但没有
-/// 分隔符的是短形式（fork：Codex 旧行为是当普通模型名 Plain，已反转）。Claude 的 id 末尾可带
-/// `[1m]`。
+/// 按客户端的格式解码模型 id：`<prefix>` 开头（Claude、Codex、Antigravity 同构 `.` 分隔）。
+/// Claude / Codex 带前缀但没有分隔符的是短形式（fork：Codex 旧行为是当普通模型名 Plain，已反转）；
+/// Antigravity 不含分隔符视作普通模型名 Plain。Claude 的 id 末尾可带 `[1m]`。
 pub fn decode<'a>(prefix: &str, app: &AppType, id: &'a str) -> Decoded<'a> {
     let (rest, separator, one_m) = match app {
         AppType::Claude => {
@@ -247,6 +252,15 @@ pub fn decode<'a>(prefix: &str, app: &AppType, id: &'a str) -> Decoded<'a> {
                 return Decoded::Plain;
             };
             (rest, CODEX_SEPARATOR, false)
+        }
+        AppType::Agy => {
+            let Some(rest) = id.strip_prefix(prefix) else {
+                return Decoded::Plain;
+            };
+            if !rest.contains(AGY_SEPARATOR) {
+                return Decoded::Plain;
+            }
+            (rest, AGY_SEPARATOR, false)
         }
         AppType::ClaudeDesktop => {
             let Some(rest) = id.strip_prefix(DESKTOP_PREFIX) else {
@@ -478,6 +492,95 @@ pub fn codex_model_ids(prefix: &str, key: &str, provider: &Provider) -> Vec<Stri
         .collect()
 }
 
+/// Antigravity 成员为什么不发布模型（给前端灰显用）。
+pub mod agy_unpublished {
+    /// 只能直连的卡：没有 Key、用了自定义 CA 证书。
+    pub const CANNOT_ROUTE: &str = "cannotRoute";
+    /// 协议和默认那家不同：agy 一个网关只讲一种协议，代理不转格式。
+    pub const WIRE_PROTOCOL: &str = "wireProtocol";
+    /// 没在模型里列出模型：成员的模型要写进选择器，列表只能由 CC Switch 给。
+    pub const NO_MODELS: &str = "noModels";
+}
+
+/// Antigravity 这家作为成员发布不了模型的原因（见 [`agy_unpublished`]）。`route_protocol` 是默认
+/// 那家的协议，不在代理模式时为 `None`，不按协议比。
+pub fn agy_unpublished_reason(
+    provider: &Provider,
+    route_protocol: Option<&str>,
+) -> Option<&'static str> {
+    use crate::services::provider::agy_direct;
+    if !agy_direct::can_route(provider) {
+        return Some(agy_unpublished::CANNOT_ROUTE);
+    }
+    let protocol = crate::live::project::agy::row_wire_protocol(&provider.settings_config);
+    if route_protocol.is_some_and(|route| route != protocol) {
+        return Some(agy_unpublished::WIRE_PROTOCOL);
+    }
+    if agy_model_entries(provider).is_empty() {
+        return Some(agy_unpublished::NO_MODELS);
+    }
+    None
+}
+
+/// 这家路由时的模型表条目（含推理强度变体，见 `AgyProjection::route_models`），id 还没加前缀。
+fn agy_model_entries(provider: &Provider) -> Vec<Value> {
+    crate::services::provider::agy_direct::projection(provider)
+        .ok()
+        .and_then(|projection| projection.route_models)
+        .and_then(|block| block.get("list").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
+/// Antigravity 成员发布的模型：`config.json` 的 `models.list[]` 条目，id 换成带前缀的
+/// （fork 格式：`<prefix><key>.<模型>`，变体是 `<prefix><key>.<模型>@<档位>`），显示名是
+/// `<显示名>(<简称或供应商名>)`，上下文、输出上限照这家自己的模型选项。发布不了的
+/// （[`agy_unpublished_reason`]）没有。
+pub fn agy_models(
+    prefix: &str,
+    key: &str,
+    provider: &Provider,
+    route_protocol: Option<&str>,
+) -> Vec<Value> {
+    if agy_unpublished_reason(provider, route_protocol).is_some() {
+        return Vec::new();
+    }
+    let label = provider_label(provider);
+    agy_model_entries(provider)
+        .into_iter()
+        .filter_map(|entry| {
+            let mut entry = entry.as_object()?.clone();
+            let model = entry.get("modelId")?.as_str()?.to_string();
+            let name = entry
+                .get("displayName")
+                .and_then(Value::as_str)
+                .unwrap_or(&model)
+                .to_string();
+            entry.insert(
+                "modelId".into(),
+                Value::String(encode(prefix, &AppType::Agy, key, &model, false)),
+            );
+            // 档位留在最后（`<模型>(<简称>) (High)`）：桌面版按 `<主干> (<档位>)` 把同一
+            // 成员的变体收成一行，供应商名夹在中间就认不出来。
+            let (stem, effort) = crate::live::project::agy::split_effort_label(&name);
+            entry.insert(
+                "displayName".into(),
+                Value::String(format!("{}{effort}", display_name(stem, label))),
+            );
+            Some(Value::Object(entry))
+        })
+        .collect()
+}
+
+/// Antigravity 的这些成员发布给客户端的模型条目，按名单顺序。默认那家不发布：它的模型表就是
+/// 不带前缀的那几行（和路由模式一样）。
+pub fn agy_published(prefix: &str, members: &[Member], route_protocol: Option<&str>) -> Vec<Value> {
+    members
+        .iter()
+        .filter(|member| !member.route)
+        .flat_map(|member| agy_models(prefix, &member.key, &member.provider, route_protocol))
+        .collect()
+}
+
 /// Claude Desktop Stack 供应商发布的一个模型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopStackModel {
@@ -605,6 +708,7 @@ fn model_ids_of(
     key: &str,
     provider: &Provider,
     route: bool,
+    route_protocol: Option<&str>,
 ) -> Vec<String> {
     match app {
         AppType::Claude => claude_models(prefix, key, provider)
@@ -615,6 +719,10 @@ fn model_ids_of(
         AppType::ClaudeDesktop if !route => desktop_models(key, provider)
             .into_iter()
             .map(|model| model.id)
+            .collect(),
+        AppType::Agy if !route => agy_models(prefix, key, provider, route_protocol)
+            .into_iter()
+            .filter_map(|entry| entry.get("modelId")?.as_str().map(str::to_string))
             .collect(),
         _ => Vec::new(),
     }
@@ -629,6 +737,8 @@ pub struct Member {
     pub route: bool,
     /// 发布给客户端的模型 id。
     pub model_ids: Vec<String>,
+    /// Antigravity：这家作为成员发布不了模型的原因（[`agy_unpublished_reason`]），默认那家不算。
+    pub unpublished: Option<&'static str>,
 }
 
 /// 名单里还在库里的成员，按加入顺序。库里已经没有的跳过（删除供应商会先把它移出名单，
@@ -641,6 +751,7 @@ pub fn members(
     route: Option<&str>,
 ) -> Result<Vec<Member>, AppError> {
     let mut members = Vec::with_capacity(stack.members.len());
+    let route_protocol = route_protocol(db, app, route)?;
     for id in &stack.members {
         let Some(key) = stack.key_of(id) else {
             log::warn!("{} 的 Stack 模型成员 {id} 没有登记 key，跳过", app.as_str());
@@ -659,15 +770,41 @@ pub fn members(
             None => continue,
         };
         let route = route == Some(id.as_str());
-        let model_ids = model_ids_of(prefix, app, key, &provider, route);
+        let model_ids = model_ids_of(prefix, app, key, &provider, route, route_protocol);
+        let unpublished = match app {
+            AppType::Agy if !route => agy_unpublished_reason(&provider, route_protocol),
+            _ => None,
+        };
         members.push(Member {
             key: key.to_string(),
             provider,
             route,
             model_ids,
+            unpublished,
         });
     }
     Ok(members)
+}
+
+/// Antigravity 默认那家（代理路由）的协议：成员只发布同协议的。别的应用、不在代理模式、读不出
+/// 这家时为 `None`（不按协议比）。
+pub fn route_protocol(
+    db: &Database,
+    app: &AppType,
+    route: Option<&str>,
+) -> Result<Option<&'static str>, AppError> {
+    if *app != AppType::Agy {
+        return Ok(None);
+    }
+    let Some(route) = route else {
+        return Ok(None);
+    };
+    Ok(match db.read_provider(app, route)? {
+        Some(Ok(provider)) => Some(crate::live::project::agy::row_wire_protocol(
+            &provider.settings_config,
+        )),
+        _ => None,
+    })
 }
 
 /// 这个成员发布 Stack 模型。Codex 路由那家不发布（它的模型已经是默认路由的目录行），Claude
@@ -814,6 +951,25 @@ pub fn desktop_published_now(db: &Database) -> Result<Vec<DesktopStackModel>, Ap
     )?))
 }
 
+/// Antigravity 现在发布的 Stack 模型条目（代答 genai 的 `GET /v1beta/models` 用）：同
+/// [`claude_published_now`]。
+pub fn agy_published_now(prefix: &str, db: &Database) -> Result<Vec<Value>, AppError> {
+    let app = AppType::Agy;
+    let store = DeviceStore::for_device();
+    let mode = state::mode_state(&store, app.as_str())?;
+    if !mode.is_proxy() {
+        return Ok(Vec::new());
+    }
+    let stack = state::stack(&store, app.as_str())?;
+    let route = mode.proxy_route.as_deref();
+    let members = published_members(prefix, db, &app, &stack, route)?;
+    Ok(agy_published(
+        prefix,
+        &members,
+        route_protocol(db, &app, route)?,
+    ))
+}
+
 /// 选中 Stack 模型的请求要发往的那一家。
 #[derive(Debug, Clone)]
 pub struct StackTarget {
@@ -837,6 +993,8 @@ pub enum StackMiss {
     Deleted,
     /// fork: 短形式命中的成员没有默认模型（claude 无 stackModels/模型映射、codex 无 model）。
     NoDefaultModel,
+    /// Antigravity：这家的协议和默认那家不同（换了默认那家之后不再发布），请求体对不上。
+    WireProtocol,
 }
 
 impl StackMiss {
@@ -857,6 +1015,9 @@ impl StackMiss {
             ),
             Self::NoDefaultModel => format!(
                 "聚合的模型 {model} 对应的成员没有可用的默认模型，请在该供应商的聚合模型列表里配置 (The aggregated member behind {model} has no default model; configure its stack model list)"
+            ),
+            Self::WireProtocol => format!(
+                "聚合的模型 {model} 所在供应商的协议和默认供应商不同，现在不可用，请在模型列表里重新选择 (The provider of aggregated model {model} speaks a different protocol from the default provider; pick a model from the model list again)"
             ),
         }
     }
@@ -965,6 +1126,13 @@ pub fn resolve(
         Ok(provider) => provider,
         Err(miss) => return Ok(Resolved::Miss(miss)),
     };
+    if *app == AppType::Agy {
+        let route = state::mode_state(store, app.as_str())?.proxy_route;
+        let protocol = crate::live::project::agy::row_wire_protocol(&provider.settings_config);
+        if route_protocol(db, app, route.as_deref())?.is_some_and(|route| route != protocol) {
+            return Ok(Resolved::Miss(StackMiss::WireProtocol));
+        }
+    }
     // Claude 发往上游的是行里配置的原值（可能带 1M 标记），和路由请求映射出来的一样；
     // 行里已经没有这个模型时照原样发（上游自己决定认不认）。Codex 的 id 就是行里的模型名。
     let upstream_model = match app {
@@ -1060,6 +1228,10 @@ pub struct StackMemberView {
     /// 这家不做默认、只做成员时发布几个模型。换默认的预览用它：现在的默认那家（Codex、
     /// Claude Desktop）`model_ids` 为空，换走后它的模型才发布。
     pub member_models: usize,
+    /// Antigravity：这家发布不了模型的原因（`cannotRoute`、`wireProtocol`、`noModels`），默认
+    /// 那家不算。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unpublished: Option<&'static str>,
 }
 
 /// 给前端：Codex 聚合面板「子代理模型」下拉的一项（见 `codex_direct::stack_subagent_choices`）。
@@ -1117,17 +1289,20 @@ pub fn member_views(app: &AppType, members: &[Member]) -> Vec<StackMemberView> {
             model_ids: member.model_ids.clone(),
             route: member.route,
             member_models: if member.route {
+                // 做默认时不按协议比：换默认的预览看的是它自己的模型
                 model_ids_of(
                     &crate::settings::get_route_prefix(),
                     app,
                     &member.key,
                     &member.provider,
                     false,
+                    None,
                 )
                 .len()
             } else {
                 member.model_ids.len()
             },
+            unpublished: member.unpublished,
         })
         .collect()
 }
@@ -2560,6 +2735,186 @@ mod tests {
             assert_eq!(published.len(), 1);
             assert_eq!(published[0].label, "relay-1944 / kimi-k3");
             assert_eq!(hit(resolve_in(&fx, app, &id)).0, "relay-1944");
+        }
+    }
+
+    mod agy {
+        use super::*;
+
+        fn card(id: &str, name: &str, protocol: &str, models: &[&str]) -> Provider {
+            let mut options = serde_json::Map::new();
+            for model in models {
+                options.insert(
+                    model.to_string(),
+                    json!({"displayName": format!("{model} name"), "maxTokens": 128000}),
+                );
+            }
+            let mut row = Provider::with_id(
+                id.to_string(),
+                name.to_string(),
+                json!({
+                    "env": {"GEMINI_API_KEY": "fixture", "GOOGLE_GEMINI_BASE_URL": format!("https://{id}.test")},
+                    "gateway": {"wireProtocol": protocol, "models": models, "modelOptions": options},
+                }),
+                None,
+            );
+            row.category = Some("custom".to_string());
+            row
+        }
+
+        /// agy 在聚合模式，默认那家是 packy（genai）。rc（genai）、ds（openai）、bare（没列模型）
+        /// 在名单里。
+        fn fixture() -> Fixture {
+            let dir = tempfile::tempdir().unwrap();
+            let store = DeviceStore::at(dir.path());
+            let db = Database::memory().unwrap();
+            let mut rc = card("rc", "RC", "genai", &["gemini-3.5-flash"]);
+            rc.settings_config["gateway"]["modelOptions"]["gemini-3.5-flash"]["effortVariants"] =
+                json!(["high"]);
+            for row in [
+                card("packy", "Packy", "genai", &["gemini-4-argon"]),
+                rc,
+                card("ds", "DeepSeek", "openai", &["deepseek-flash"]),
+                card("bare", "Bare", "genai", &[]),
+            ] {
+                db.save_provider(&AppType::Agy, &row).unwrap();
+            }
+            state::update(&store, |live| {
+                let agy = live.apps.entry("agy".to_string()).or_default();
+                agy.mode = Some(state::Mode::Proxy);
+                agy.proxy_route = Some("packy".to_string());
+                agy.stack.enabled = true;
+                agy.stack.members = ["packy", "rc", "ds", "bare"].map(str::to_string).to_vec();
+                for id in ["packy", "rc", "ds", "bare"] {
+                    agy.stack.keys.insert(id.to_string(), id.to_string());
+                }
+            })
+            .unwrap();
+            Fixture {
+                _dir: dir,
+                store,
+                db,
+            }
+        }
+
+        #[test]
+        fn ids_use_a_dot_separator_and_keep_the_effort_marker_on_the_model() {
+            let app = AppType::Agy;
+            assert_eq!(
+                encode("ccs-", &app, "rc", "gemini-3.5-flash@high", false),
+                "ccs-rc.gemini-3.5-flash@high"
+            );
+            assert_eq!(
+                decode("ccs-", &app, "ccs-rc.gemini-3.5-flash@high"),
+                Decoded::Stack {
+                    key: "rc",
+                    model: "gemini-3.5-flash@high",
+                    one_m: false
+                }
+            );
+            // 自定义前缀同样生效（如 G.）
+            assert_eq!(
+                encode("G.", &app, "rc", "gemini-3.5-flash@high", false),
+                "G.rc.gemini-3.5-flash@high"
+            );
+            assert_eq!(
+                decode("G.", &app, "G.rc.gemini-3.5-flash@high"),
+                Decoded::Stack {
+                    key: "rc",
+                    model: "gemini-3.5-flash@high",
+                    one_m: false
+                }
+            );
+            // 普通模型名、Codex 写法、无分隔符前缀都不是 agy 的聚合模型
+            for plain in [
+                "gemini-3.5-flash",
+                "ccs-rc/gemini",
+                "ccs-plain",
+                "gemini--x",
+            ] {
+                assert_eq!(decode("ccs-", &app, plain), Decoded::Plain, "{plain}");
+            }
+            assert_eq!(decode("ccs-", &app, "ccs-.m"), Decoded::Malformed);
+        }
+
+        #[test]
+        fn members_publish_only_their_listed_models_in_the_default_protocol() {
+            let fx = fixture();
+            let stack = state::stack(&fx.store, "agy").unwrap();
+            let members = members("ccs-", &fx.db, &AppType::Agy, &stack, Some("packy")).unwrap();
+            let reasons: Vec<_> = members
+                .iter()
+                .map(|member| (member.provider.id.as_str(), member.unpublished))
+                .collect();
+            assert_eq!(
+                reasons,
+                [
+                    ("packy", None),
+                    ("rc", None),
+                    ("ds", Some(agy_unpublished::WIRE_PROTOCOL)),
+                    ("bare", Some(agy_unpublished::NO_MODELS)),
+                ]
+            );
+            let published = agy_published("ccs-", &members, Some("genai"));
+            let ids: Vec<_> = published
+                .iter()
+                .map(|entry| entry["modelId"].as_str().unwrap())
+                .collect();
+            // 默认那家的模型不带前缀（就是路由模式的那张表）；有变体的只发变体
+            assert_eq!(ids, ["ccs-rc.gemini-3.5-flash@high"]);
+            // 档位在供应商名后面，桌面版才收得成一行（fork 显示名用英文括号）
+            assert_eq!(
+                published[0]["displayName"],
+                "gemini-3.5-flash name(RC) (High)"
+            );
+            assert_eq!(published[0]["maxTokens"], 128000);
+        }
+
+        #[test]
+        fn a_member_whose_protocol_no_longer_matches_the_default_is_refused() {
+            let fx = fixture();
+            assert_eq!(
+                hit(resolve_in(
+                    &fx,
+                    AppType::Agy,
+                    "ccs-rc.gemini-3.5-flash@high"
+                )),
+                (
+                    "rc".to_string(),
+                    "gemini-3.5-flash@high".to_string(),
+                    "ccs-rc.gemini-3.5-flash@high".to_string()
+                )
+            );
+            assert_eq!(
+                miss(resolve_in(&fx, AppType::Agy, "ccs-ds.deepseek-flash")),
+                StackMiss::WireProtocol
+            );
+            assert_eq!(
+                miss(resolve_in(&fx, AppType::Agy, "ccs-nope.m")),
+                StackMiss::Unknown
+            );
+            assert!(matches!(
+                resolve_in(&fx, AppType::Agy, "gemini-4-argon"),
+                Resolved::Plain
+            ));
+        }
+
+        #[test]
+        fn cards_that_can_only_connect_directly_publish_nothing() {
+            let mut keyless = card("k", "Keyless", "genai", &["m"]);
+            keyless.settings_config["env"]
+                .as_object_mut()
+                .unwrap()
+                .remove("GEMINI_API_KEY");
+            assert_eq!(
+                agy_unpublished_reason(&keyless, None),
+                Some(agy_unpublished::CANNOT_ROUTE)
+            );
+            assert!(agy_models("ccs-", "k", &keyless, None).is_empty());
+            // 不在代理模式（没有默认那家）时不按协议比
+            let ds = card("ds", "DeepSeek", "openai", &["deepseek-flash"]);
+            assert_eq!(agy_unpublished_reason(&ds, None), None);
+            assert_eq!(agy_models("ccs-", "ds", &ds, None).len(), 1);
         }
     }
 }

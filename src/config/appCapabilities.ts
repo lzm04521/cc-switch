@@ -131,14 +131,15 @@ export const APP_CAPABILITIES: Record<AppId, AppCapabilities> = {
     tray: false,
     defaultModel: false,
   }),
-  // Antigravity (upstream v4.0.18): independent provider switching without the
-  // CCS proxy; shares skills, prompts, MCP, and session surfaces.
+  // Antigravity (upstream v4.0.45~46): full gateway switching with local proxy,
+  // route/failover, stack mode, tray panel and usage; shares skills, prompts,
+  // MCP, and session surfaces.
   agy: generic({
-    proxy: false,
-    failover: false,
+    proxy: true,
+    failover: true,
     universal: false,
-    tray: false,
-    usage: false,
+    tray: true,
+    usage: true,
   }),
   // Kimi Code (upstream v4.0.19): official OAuth accounts with in-app provider
   // switching; no CCS proxy data plane. Shares skills, prompts, MCP, sessions,

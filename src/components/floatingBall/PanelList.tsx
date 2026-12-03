@@ -18,6 +18,8 @@ import {
   FOCUS_RING,
   ROW_HOVER,
   SubPanel,
+  quotaHasReset,
+  shortLabelWidth,
 } from "@/tray-panel/TrayPanel";
 import { UsageTab } from "@/tray-panel/UsageTab";
 import { CHANGED_EVENT, trayPanelApi } from "@/tray-panel/api";
@@ -420,22 +422,33 @@ export function PanelList() {
                 {state.feedback}
               </div>
             )}
-            {apps.map((app) => (
-              <AppRow
-                key={app.app}
-                app={app}
-                texts={texts}
-                active={openEntry?.app === app.app}
-                side="right"
-                onHover={() => hoverApp(app.app)}
-                onLeave={scheduleHide}
-                onOpen={() =>
-                  app.addId
-                    ? action(app.addId)
-                    : openSub(openApp === app.app ? null : app.app)
-                }
-              />
-            ))}
+            {(() => {
+              const now = new Date();
+              const mainHasReset = apps.some((entry) =>
+                quotaHasReset(entry.quota, now),
+              );
+              const mainLabelWidth = shortLabelWidth(
+                apps.map((entry) => entry.quota),
+              );
+              return apps.map((app) => (
+                <AppRow
+                  key={app.app}
+                  app={app}
+                  texts={texts}
+                  active={openEntry?.app === app.app}
+                  side="right"
+                  reserveResetCol={mainHasReset}
+                  labelWidth={mainLabelWidth}
+                  onHover={() => hoverApp(app.app)}
+                  onLeave={scheduleHide}
+                  onOpen={() =>
+                    app.addId
+                      ? action(app.addId)
+                      : openSub(openApp === app.app ? null : app.app)
+                  }
+                />
+              ));
+            })()}
           </div>
         ) : (
           <UsageTab refreshKey={shownCount} visible={tab === "usage"} />

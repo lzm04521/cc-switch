@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
-import { homeDir, join } from "@tauri-apps/api/path";
+import { homeDir } from "@tauri-apps/api/path";
 import { settingsApi } from "@/lib/api";
 import {
   DIRECTORY_APP,
@@ -23,10 +23,82 @@ const emptyDirectories = (): ResolvedDirectories => ({
   >),
 });
 
+/** Join a relative path under `home` without issuing a Tauri path IPC. */
+function joinHomePath(home: string, relativePath: string): string {
+  const useBackslash = home.includes("\\");
+  const sep = useBackslash ? "\\" : "/";
+  const trimmedHome = home.replace(/[\\/]+$/, "");
+  const normalizedRel = relativePath
+    .replace(/^[\\/]+/, "")
+    .replace(/[\\/]+/g, sep);
+  return `${trimmedHome}${sep}${normalizedRel}`;
+}
+
+let inflightHomeDir: Promise<string> | null = null;
+function getHomeDir(): Promise<string> {
+  inflightHomeDir ??= homeDir().finally(() => {
+    inflightHomeDir = null;
+  });
+  return inflightHomeDir;
+}
+
+interface DirectoryLoadSnapshot {
+  overrideRaw: string | null | undefined;
+  remoteDirs: string[];
+  defaultAppConfig: string | undefined;
+  defaultDirs: (string | undefined)[];
+}
+
+let inflightInitialLoad: Promise<DirectoryLoadSnapshot> | null = null;
+function loadInitialDirectorySnapshot(): Promise<DirectoryLoadSnapshot> {
+  // fork: 单个目录读失败不影响其他目录（测试 keeps other directories when one directory read fails 锚定）
+  const read = async <T>(promise: Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await promise;
+    } catch (error) {
+      console.error("[useDirectorySettings] Failed to read directory", error);
+      return fallback;
+    }
+  };
+  inflightInitialLoad ??= (async () => {
+    const [overrideRaw, remoteDirs, home] = await Promise.all([
+      settingsApi.getAppConfigDirOverride(),
+      Promise.all(
+        DIRECTORY_APPS.map(({ app }) =>
+          read(settingsApi.getConfigDir(app), ""),
+        ),
+      ),
+      getHomeDir().catch((error) => {
+        console.error(
+          "[useDirectorySettings] Failed to resolve home directory",
+          error,
+        );
+        return undefined;
+      }),
+    ]);
+
+    const defaultAppConfig =
+      home !== undefined ? joinHomePath(home, ".cc-switch") : undefined;
+    const defaultDirs = DIRECTORY_APPS.map(({ defaultFolder }) =>
+      home !== undefined ? joinHomePath(home, defaultFolder) : undefined,
+    );
+
+    return {
+      overrideRaw,
+      remoteDirs,
+      defaultAppConfig,
+      defaultDirs,
+    };
+  })().finally(() => {
+    inflightInitialLoad = null;
+  });
+  return inflightInitialLoad;
+}
+
 const computeDefaultAppConfigDir = async (): Promise<string | undefined> => {
   try {
-    const home = await homeDir();
-    return await join(home, ".cc-switch");
+    const home = await getHomeDir();
+    return joinHomePath(home, ".cc-switch");
   } catch (error) {
     console.error(
       "[useDirectorySettings] Failed to resolve default app config dir",
@@ -40,8 +112,8 @@ const computeDefaultConfigDir = async (
   app: DirectoryAppId,
 ): Promise<string | undefined> => {
   try {
-    const home = await homeDir();
-    return await join(home, DIRECTORY_APP[app].defaultFolder);
+    const home = await getHomeDir();
+    return joinHomePath(home, DIRECTORY_APP[app].defaultFolder);
   } catch (error) {
     console.error(
       "[useDirectorySettings] Failed to resolve default config dir",
@@ -54,6 +126,7 @@ const computeDefaultConfigDir = async (
 export interface UseDirectorySettingsProps {
   settings: SettingsFormState | null;
   onUpdateSettings: (updates: Partial<SettingsFormState>) => void;
+  enabled?: boolean;
 }
 
 export interface UseDirectorySettingsResult {
@@ -88,6 +161,7 @@ export type ResolvedAppDirectoryOverrides = Partial<
 export function useDirectorySettings({
   settings,
   onUpdateSettings,
+  enabled = true,
 }: UseDirectorySettingsProps): UseDirectorySettingsResult {
   const { t } = useTranslation();
 
@@ -96,7 +170,8 @@ export function useDirectorySettings({
   );
   const [resolvedDirs, setResolvedDirs] =
     useState<ResolvedDirectories>(emptyDirectories);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(enabled);
+  const hasLoadedRef = useRef(false);
 
   const defaultsRef = useRef<ResolvedDirectories>(emptyDirectories());
   // 已保存的数据目录（保存按钮和「需要重启」都和它比）。ref 给回调用，state 让比较它的
@@ -112,41 +187,23 @@ export function useDirectorySettings({
 
   // 加载目录信息
   useEffect(() => {
+    if (!enabled) {
+      setIsLoading(false);
+      return;
+    }
+    if (hasLoadedRef.current) return;
+
     let active = true;
     setIsLoading(true);
 
     const load = async () => {
-      // fork: 单个目录读失败不影响其他目录（read 兜底），测试
-      // keeps other directories when one directory read fails 锚定
-      const read = async <T>(promise: Promise<T>, fallback: T): Promise<T> => {
-        try {
-          return await promise;
-        } catch (error) {
-          console.error(
-            "[useDirectorySettings] Failed to read directory",
-            error,
-          );
-          return fallback;
-        }
-      };
-
       try {
-        const [overrideRaw, remoteDirs, defaultAppConfig, defaultDirs] =
-          await Promise.all([
-            settingsApi.getAppConfigDirOverride(),
-            Promise.all(
-              DIRECTORY_APPS.map(({ app }) =>
-                read(settingsApi.getConfigDir(app), ""),
-              ),
-            ),
-            computeDefaultAppConfigDir(),
-            Promise.all(
-              DIRECTORY_APPS.map(({ app }) => computeDefaultConfigDir(app)),
-            ),
-          ]);
+        const { overrideRaw, remoteDirs, defaultAppConfig, defaultDirs } =
+          await loadInitialDirectorySnapshot();
 
         if (!active) return;
 
+        hasLoadedRef.current = true;
         const normalizedOverride = sanitizeDir(overrideRaw ?? undefined);
 
         const defaults = emptyDirectories();
@@ -179,7 +236,7 @@ export function useDirectorySettings({
     return () => {
       active = false;
     };
-  }, []);
+  }, [commitAppConfigDir, enabled]);
 
   const previousSettingsRef = useRef(settings);
   const localDirectoryUpdatesRef = useRef<ResolvedAppDirectoryOverrides>({});

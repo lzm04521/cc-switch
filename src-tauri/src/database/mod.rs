@@ -59,8 +59,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// 上游侧编号为 v27，顺延同上；老行靠列默认值 github.com，无需回填）；
 /// v32 承接上游 v4.0.41 的 enabled_codebuddy（上游侧编号为 v28，顺延同上）；
 /// v33 承接上游 v4.0.44 的 enabled_zcode（上游侧编号为 v29，顺延同上；
-/// enabled_zcode 列 fork v18 已建，幂等无害）
-pub(crate) const SCHEMA_VERSION: i32 = 33;
+/// enabled_zcode 列 fork v18 已建，幂等无害）；
+/// v34 承接上游 v4.0.46 的 Antigravity 代理配置行（proxy_config 新增 agy，上游侧编号为 v30，顺延同上）
+pub(crate) const SCHEMA_VERSION: i32 = 34;
 
 /// 安全地序列化 JSON，避免 unwrap panic
 pub(crate) fn to_json_string<T: Serialize>(value: &T) -> Result<String, AppError> {
