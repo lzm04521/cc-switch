@@ -1,0 +1,33 @@
+{
+  "version": "4.0.47-1",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Antigravity 支持路由、故障转移、聚合与托盘切换",
+      "zh-TW": "Antigravity 支援路由、故障轉移、聚合與系統匣切換",
+      "en": "Antigravity now supports routing, failover, aggregation, and tray switching",
+      "ja": "Antigravity がルーティング・フェイルオーバー・集約・トレイ切替に対応"
+    },
+    {
+      "type": "new",
+      "zh": "WebDAV 与 S3 同步支持加密，热力图支持区间详情",
+      "zh-TW": "WebDAV 與 S3 同步支援加密，熱力圖支援區間詳情",
+      "en": "Client-side encryption for WebDAV/S3 sync and range detail drawer on usage heatmap",
+      "ja": "WebDAV/S3 同期のクライアント暗号化と使用量ヒートマップの範囲詳細を追加"
+    },
+    {
+      "type": "improve",
+      "zh": "Codex 改逐模型配 Fast/Lite，托盘与悬浮球支持排序",
+      "zh-TW": "Codex 改逐模型配 Fast/Lite，系統匣與懸浮球支援排序",
+      "en": "Per-model Fast/Lite in Codex; app ordering and compact quota layout in tray & ball",
+      "ja": "Codex のモデル別 Fast/Lite とトレイ・フロート球の並び順・コンパクト表示に対応"
+    },
+    {
+      "type": "fix",
+      "zh": "同步上游修复：Claude 响应模型回写、CodeBuddy 用量等",
+      "zh-TW": "同步上游修復：Claude 回應模型回寫、CodeBuddy 用量等",
+      "en": "Synced upstream v4.0.45–47 fixes: Claude response model rewrite, CodeBuddy IDE usage",
+      "ja": "上流修正を同期：Claude 応答モデル書換、CodeBuddy IDE 使用量など"
+    }
+  ]
+}
