@@ -18,7 +18,6 @@ export const SESSION_APP_IDS = [
   "grokbuild",
   "openclaw",
   "mcode",
-  "zcode", // fork：ZCode 会话（SQLite 源）
   "kimi",
   "codebuddy",
   "dsh",
