@@ -24,10 +24,6 @@ export const DEFAULT_VISIBLE_APPS = Object.fromEntries(
   APP_IDS.map((app) => [app, true]),
 ) as VisibleApps;
 
-// fork: WorkBuddy 默认不显示，需用户手动启用（覆盖上游的全 true 派生）。
-// ZCode 自上游 v4.0.44 正式接入后跟随上游默认可见。
-DEFAULT_VISIBLE_APPS.workbuddy = false;
-
 /**
  * 侧栏显示集合（fork）：逐 app 取 `sidebarApps ?? visibleApps ?? DEFAULT_VISIBLE_APPS`。
  * 展开链天然实现逐键兜底；sidebarApps 为新增字段，旧库无此字段时整体回落 visibleApps。
