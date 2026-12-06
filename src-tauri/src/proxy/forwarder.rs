@@ -2311,8 +2311,8 @@ impl RequestForwarder {
             );
         }
 
-        // Stack 请求发往拒收托管 `web_search` 的原生 Responses 上游：去掉这个工具，和 Chat、
-        // Anthropic 转换丢掉托管工具是同一件事。只对 Stack 请求、只对名单上的上游生效；
+        // Stack 请求发往禁用或拒收托管 `web_search` 的原生 Responses 上游时，去掉这个工具，
+        // 和 Chat、Anthropic 转换丢掉托管工具是同一件事。仅检查 Stack 成员的配置和兼容性规则；
         // 路由请求和其他 Stack 请求逐字节不变。
         if codex_stack_request && !codex_responses_to_chat && !codex_responses_to_anthropic {
             let request_model = request_body
@@ -2655,14 +2655,25 @@ impl RequestForwarder {
             );
         }
 
-        // 序列化后释放工作副本；只有带着上游签发状态的流式请求，判流内拒绝时还要用请求体。
-        let opaque_state_request = (matches!(app_type, AppType::Codex | AppType::GrokBuild)
+        // 序列化后释放工作副本；仅在两条互斥的恢复路径上保留 `filtered_body`：
+        // - Claude→Responses 带可选采样参数时，400/422 拒参可同路由去参重试一次；
+        // - Codex/GrokBuild 带上游签发状态的流式请求，判流内拒绝时还要用请求体。
+        let (optional_param_retry, opaque_state_request) = if adapter.name() == "Claude"
+            && resolved_claude_api_format.as_deref() == Some("openai_responses")
+            && (filtered_body.get("temperature").is_some() || filtered_body.get("top_p").is_some())
+        {
+            (Some((filtered_body, ordered_headers.clone())), None)
+        } else if matches!(app_type, AppType::Codex | AppType::GrokBuild)
             && !codex_responses_to_chat
             && !codex_responses_to_anthropic
             && request_is_streaming
             && self.rectifier_config.enabled
-            && carries_opaque_state(&filtered_body))
-        .then_some(filtered_body);
+            && carries_opaque_state(&filtered_body)
+        {
+            (None, Some(filtered_body))
+        } else {
+            (None, None)
+        };
 
         let preserve_exact_header_case = should_preserve_exact_header_case(
             adapter.name(),
@@ -2671,7 +2682,7 @@ impl RequestForwarder {
             is_copilot,
         );
 
-        let response = self
+        let mut response = self
             .send_upstream(
                 &url,
                 &target_for_log,
@@ -2689,6 +2700,78 @@ impl RequestForwarder {
         // they feed the next request's quota check without an extra lookup.
         if let Some(token) = quota_token {
             super::codex_quota_protection::observe_response(token, headers, response.headers());
+        }
+
+        // Some Responses gateways reject optional sampling fields; strip the
+        // named field and retry the same route once before normal response handling.
+        if let Some((mut retry_body, retry_headers)) = optional_param_retry {
+            if matches!(response.status().as_u16(), 400 | 422) {
+                // API 报文记录：这次 400/422 的响应马上会被 upstream_error 读走，先记响应头；
+                // 不重试时它就是这次尝试的最终响应，不能在记录里留成空壳
+                if let Some(capture) = &self.api_log {
+                    capture.record_forward_response_head(
+                        response.status().as_u16(),
+                        response.headers(),
+                        request_is_streaming,
+                    );
+                }
+                let err = upstream_error(response, auto_deadline).await?;
+                // API 报文记录：回填这次 400/422 的响应体
+                if let Some(capture) = &self.api_log {
+                    if let ProxyError::UpstreamError {
+                        body: Some(body), ..
+                    } = &err
+                    {
+                        capture.record_forward_response_body(body.as_bytes());
+                    }
+                }
+                let field = match &err {
+                    ProxyError::UpstreamError { status, body } => {
+                        rejected_optional_sampling_param(*status, body.as_deref())
+                    }
+                    _ => None,
+                }
+                .filter(|field| {
+                    retry_body
+                        .as_object_mut()
+                        .is_some_and(|object| object.remove(*field).is_some())
+                });
+                let Some(field) = field else {
+                    return Err(err);
+                };
+                log::warn!(
+                    "[{tag}] upstream rejected optional parameter {field}; retrying once without it"
+                );
+                let retry_bytes = serde_json::to_vec(&retry_body).map_err(|error| {
+                    ProxyError::Internal(format!(
+                        "Failed to serialize optional-parameter retry body: {error}"
+                    ))
+                })?;
+                // API 报文记录：重试是又一次上游尝试，单独追加一条
+                if let Some(capture) = &self.api_log {
+                    capture.record_forward_request(
+                        &provider.id,
+                        &provider.name,
+                        &target_for_log,
+                        method.as_str(),
+                        &retry_headers,
+                        &retry_bytes,
+                    );
+                }
+                response = self
+                    .send_upstream(
+                        &url,
+                        &target_for_log,
+                        method,
+                        retry_headers,
+                        extensions,
+                        retry_bytes,
+                        request_is_streaming,
+                        preserve_exact_header_case,
+                        auto_deadline,
+                    )
+                    .await?;
+            }
         }
 
         // 检查响应状态
@@ -2746,7 +2829,7 @@ impl RequestForwarder {
             }
             Ok((response, resolved_claude_api_format, outbound_model))
         } else {
-            Err(upstream_error(response).await?)
+            Err(upstream_error(response, auto_deadline).await?)
         }
     }
 

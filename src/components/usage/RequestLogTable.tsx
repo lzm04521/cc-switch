@@ -122,6 +122,7 @@ const APP_SHORT_NAME: Record<AppId, string> = {
   mcode: "MiniMax",
   kimi: "Kimi",
   dsh: "DSH",
+  qoder: "Qoder CLI",
   agy: "Antigravity",
   // fork: WorkBuddy 缩写用 WB（列宽更窄）
   workbuddy: "WB",

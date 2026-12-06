@@ -275,6 +275,12 @@ impl ApiLogCapture {
         let mut guard = self.inner.lock().unwrap();
         flush_locked(&mut guard);
     }
+
+    /// 仅供其他模块的单测读取内存中的上游尝试（`inner` 对外不可见）。
+    #[cfg(test)]
+    pub(crate) fn recorded_forwards(&self) -> Vec<ForwardLog> {
+        self.inner.lock().unwrap().forwards.clone()
+    }
 }
 
 fn flush_locked(inner: &mut CaptureInner) {

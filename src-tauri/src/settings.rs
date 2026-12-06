@@ -24,8 +24,19 @@ fn default_true() -> bool {
     true
 }
 
-/// 主页面显示的应用配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Qoder CLI 的版本：国际版（`~/.qoder`、`qodercli`）或国内版（`~/.qoder-cn`、`qoderclicn`）。
+/// 两个版本的数据、账号和 MCP / Skills 目录互相独立，CC Switch 只管设备上选中的那一个。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum QoderEdition {
+    #[default]
+    Global,
+    Cn,
+}
+
+/// 主页面显示的应用配置。缺省值与前端 `DEFAULT_VISIBLE_APPS` 一致（全部显示），
+/// 否则应用页开关显示为开、托盘却不列这个应用
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisibleApps {
     #[serde(default = "default_true")]
@@ -47,11 +58,11 @@ pub struct VisibleApps {
     pub opencode: bool,
     #[serde(default = "default_true")]
     pub openclaw: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub hermes: bool,
     #[serde(default = "default_true")]
     pub pi: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub omp: bool,
     #[serde(default = "default_true")]
     pub mcode: bool,
@@ -69,6 +80,8 @@ pub struct VisibleApps {
     pub codebuddy: bool,
     #[serde(default = "default_true")]
     pub zcode: bool,
+    #[serde(default = "default_true")]
+    pub qoder: bool,
 }
 
 impl Default for VisibleApps {
@@ -81,7 +94,7 @@ impl Default for VisibleApps {
             grokbuild: true,
             opencode: true,
             openclaw: true,
-            hermes: false, // 默认不显示，需用户手动启用
+            hermes: true,
             pi: true,
             mcode: true,
             kimi: true,
@@ -92,6 +105,7 @@ impl Default for VisibleApps {
             workbuddy: true,
             codebuddy: true,
             zcode: true,
+            qoder: true,
         }
     }
 }
@@ -118,6 +132,7 @@ impl VisibleApps {
             AppType::WorkBuddy => self.workbuddy,
             AppType::Codebuddy => self.codebuddy,
             AppType::ZCode => self.zcode,
+            AppType::Qoder => self.qoder,
         }
     }
 }
@@ -722,6 +737,11 @@ pub struct AppSettings {
     /// User has confirmed the first-run welcome notice
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_run_notice_confirmed: Option<bool>,
+    /// User has finished or skipped the onboarding tour. Separate from
+    /// `first_run_notice_confirmed` so users who dismissed the old welcome
+    /// dialog still get the tour once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboarding_tour_seen: Option<bool>,
     /// User has confirmed the one-time "new layout" dialog shown to upgrading users
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_layout_notice_confirmed: Option<bool>,
@@ -733,6 +753,10 @@ pub struct AppSettings {
     pub common_config_confirmed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Qoder CLI 用哪个版本。没选过时按界面语言：中文用国内版，其余用国际版
+    /// （前端 `qoderEdition` 同一规则）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qoder_edition: Option<QoderEdition>,
     /// 按档的额度百分比写「剩余」还是「已用」（`"left"` / `"used"`，缺省为剩余）。卡片、
     /// 授权中心和托盘一起变；余额、Credits、重置次数不受影响（#8024）
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -922,10 +946,12 @@ impl Default for AppSettings {
             codex_stack_auto_review_model: None,
             failover_confirmed: None,
             first_run_notice_confirmed: None,
+            onboarding_tour_seen: None,
             new_layout_notice_confirmed: None,
             whats_new_seen_version: None,
             common_config_confirmed: None,
             language: None,
+            qoder_edition: None,
             quota_display: None,
             official_quota_manual_only: false,
             visible_apps: None,
@@ -1506,6 +1532,7 @@ pub fn get_override_dir(app: &AppType) -> Option<PathBuf> {
         AppType::Dsh => &settings.dsh_config_dir,
         AppType::ZCode => &settings.zcode_config_dir,
         AppType::ClaudeDesktop
+        | AppType::Qoder
         | AppType::Mcode
         | AppType::Kimi
         | AppType::Agy
@@ -1592,7 +1619,8 @@ pub fn get_current_provider(app_type: &AppType) -> Option<String> {
         | AppType::Dsh
         | AppType::Omp
         | AppType::WorkBuddy
-        | AppType::Codebuddy => None,
+        | AppType::Codebuddy
+        | AppType::Qoder => None,
     }
 }
 
@@ -1620,7 +1648,8 @@ pub fn set_current_provider(app_type: &AppType, id: Option<&str>) -> Result<(), 
         | AppType::Dsh
         | AppType::Omp
         | AppType::WorkBuddy
-        | AppType::Codebuddy => {}
+        | AppType::Codebuddy
+        | AppType::Qoder => {}
     })
 }
 
@@ -2036,6 +2065,15 @@ mod tests {
     }
 
     #[test]
+    fn visible_apps_defaults_show_every_app_like_the_frontend() {
+        // 前端 `DEFAULT_VISIBLE_APPS` 全部为 true；没保存过 / 旧设置缺字段时托盘要跟应用页开关一致
+        let missing: VisibleApps =
+            serde_json::from_value(serde_json::json!({})).expect("visible apps");
+        assert_eq!(missing, VisibleApps::default());
+        assert!(AppType::all().all(|app| missing.is_visible(&app)));
+    }
+
+    #[test]
     fn visible_apps_accepts_claude_desktop_aliases() {
         let visible: VisibleApps = serde_json::from_value(serde_json::json!({
             "claude": true,
@@ -2096,9 +2134,10 @@ mod tests {
     fn is_sidebar_visible_resolves_sidebar_over_visible_over_default() {
         let mut settings = AppSettings::default();
 
-        // 两者皆缺省：走默认可见集（claude 默认显示、hermes 默认隐藏）
+        // 两者皆缺省：走默认可见集。上游 v4.0.48（#9061）起默认集全部可见，
+        // Hermes 不再是「默认隐藏」的反例，这一级只能断言按默认集解析
         assert!(settings.is_sidebar_visible(&AppType::Claude));
-        assert!(!settings.is_sidebar_visible(&AppType::Hermes));
+        assert!(settings.is_sidebar_visible(&AppType::Hermes));
 
         // sidebar 缺省：回落 visible_apps
         settings.visible_apps = Some(VisibleApps {

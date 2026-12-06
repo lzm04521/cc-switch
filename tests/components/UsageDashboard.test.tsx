@@ -843,9 +843,10 @@ describe("UsageDashboard app chips filter (sidebar + mode)", () => {
         .slice(1)
         .map((button) => button.getAttribute("aria-label"));
       // 走路由 / 聚合模式的三个应用按 appOrder 排在最前；其后是总会列出的
-      // 四个「不走代理但有会话用量」的应用（dsh / omp / codebuddy / zcode）
+      // 五个「不走代理但有会话用量」的应用（dsh / omp / codebuddy / zcode / qoder）
       expect(names.slice(0, 3)).toEqual(["Gemini CLI", "Codex", "Claude Code"]);
-      expect(names).toHaveLength(7);
+      expect(names).toHaveLength(8);
+      expect(names).toContain("Qoder CLI");
     });
   });
 

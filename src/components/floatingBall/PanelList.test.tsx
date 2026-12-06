@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { TrayPanelState } from "@/tray-panel/api";
@@ -16,6 +16,7 @@ const stateFixture: TrayPanelState = {
       mode: "聚合",
       modeKind: "stack",
       header: null,
+      checkedText: null,
       attention: null,
       quota: null,
       addId: null,
@@ -192,6 +193,53 @@ describe("PanelList（悬浮球面板 = 托盘面板内容 + 底部保留区）"
 
     fireEvent.click(screen.getByText("DeepSeek 官方"));
     expect(trayPanelApi.action).toHaveBeenCalledWith("prov:p2");
+  });
+
+  it("累加式应用也列在面板里，子面板勾着的行标「已添加」而不是「当前」", async () => {
+    // 上游 v4.0.48 起托盘列出全部应用（面板与托盘同源）：累加式应用没有「当前供应商」，
+    // 应用行写已添加几家，已写进配置的那几家勾上并标「已添加」
+    vi.mocked(trayPanelApi.state).mockResolvedValue({
+      ...stateFixture,
+      apps: [
+        ...stateFixture.apps,
+        {
+          app: "qoder",
+          name: "Qoder CLI",
+          current: null,
+          mode: "已添加 1 家",
+          modeKind: "direct",
+          header: "点一家添加到配置",
+          checkedText: "已添加",
+          attention: null,
+          quota: null,
+          addId: null,
+          addText: "添加供应商",
+          rows: [
+            {
+              kind: "provider",
+              id: "prov:qoder:p1",
+              text: "官方账号",
+              enabled: true,
+              checked: true,
+              provider: {
+                name: "官方账号",
+                hint: "",
+                icon: null,
+                iconColor: null,
+                quota: null,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    renderPanel();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Qoder CLI 已添加 1 家" }),
+    );
+    const overlay = screen.getByRole("dialog", { name: "Qoder CLI" });
+    expect(within(overlay).getByText("已添加")).toBeTruthy();
+    expect(within(overlay).queryByText("当前")).toBeNull();
   });
 
   it("Esc 先收覆盖层、再收面板", async () => {

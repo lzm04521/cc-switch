@@ -154,9 +154,9 @@ function useStatsAppTypes(): {
   const { data: settings } = useSettingsQuery();
   const sidebar = resolveSidebarApps(settings);
   // 非代理但有会话用量导入的应用，不查路由模式直接列出
-  // （codebuddy / zcode 的会话用量导入自上游 v4.0.41 / v4.0.44 起）
+  // （codebuddy / zcode / qoder 的会话用量导入自上游 v4.0.41 / v4.0.44 / v4.0.48 起）
   const sessionUsageApps: AppType[] = (
-    ["dsh", "omp", "codebuddy", "zcode"] as AppType[]
+    ["dsh", "omp", "codebuddy", "zcode", "qoder"] as AppType[]
   ).filter((app) => sidebar[app]);
   const candidates = KNOWN_APP_TYPES.filter((app) => isProxyAppId(app));
   const modeQueries = useQueries({
@@ -586,7 +586,10 @@ export function UsageDashboard({
         });
 
   const headerActions = (
-    <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-control border border-border-strong bg-surface">
+    <div
+      data-tour="usage-actions"
+      className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-control border border-border-strong bg-surface"
+    >
       <HoverTip
         content={
           sessionAutoSyncEnabled
@@ -642,7 +645,10 @@ export function UsageDashboard({
 
   // 范围栏：决定下面所有数据的四个条件放一组、左对齐；时间排第一，图表和指标都跟着它
   const filterRow = (
-    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-6 py-2">
+    <div
+      data-tour="usage-filters"
+      className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-6 py-2"
+    >
       <UsageDateRangePicker
         selection={range}
         triggerLabel={rangeLabel}

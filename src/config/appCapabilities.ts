@@ -11,6 +11,11 @@ export interface AppCapabilities {
   sessions: boolean;
   universal: boolean;
   terminal: boolean;
+  /**
+   * Not consumed at runtime: since upstream v4.0.48 the tray (and the fork
+   * floating-ball panel, which shares its state) lists every sidebar-visible
+   * app, additive ones included. Kept only to document the pre-v4.0.48 layout.
+   */
   tray: boolean;
   usage: boolean;
   agents: boolean;
@@ -102,7 +107,7 @@ export const APP_CAPABILITIES: Record<AppId, AppCapabilities> = {
   }),
   // ZCode (upstream v4.0.44): additive providers written to provider_config.json,
   // with skills, prompts, MCP, sessions and imported usage; no CCS proxy data
-  // plane. fork: tray/floating-ball rows stay off (same as dsh / workbuddy).
+  // plane. fork: `tray` flag off, same as the other additive apps (see the field doc).
   zcode: generic({
     proxy: false,
     failover: false,
@@ -112,8 +117,19 @@ export const APP_CAPABILITIES: Record<AppId, AppCapabilities> = {
   }),
   // CodeBuddy (upstream v4.0.41): additive models in models.json with official
   // account switching; skills, prompts, MCP, sessions and imported usage; no
-  // CCS proxy data plane. fork: tray/floating-ball rows stay off (same as dsh).
+  // CCS proxy data plane. fork: `tray` flag off, same as the other additive apps.
   codebuddy: generic({
+    proxy: false,
+    failover: false,
+    universal: false,
+    tray: false,
+    defaultModel: false,
+  }),
+  // Qoder CLI (upstream v4.0.48): the international / China editions are one app;
+  // additive providers written to the selected edition's settings.json with
+  // official account switching; skills, prompts, MCP, sessions and imported
+  // usage; no CCS proxy data plane.
+  qoder: generic({
     proxy: false,
     failover: false,
     universal: false,
@@ -123,7 +139,7 @@ export const APP_CAPABILITIES: Record<AppId, AppCapabilities> = {
   // DeepSeek Harness (upstream v4.0.22): fully managed — additive providers
   // with official account sign-in, profile-patch MCP (cordis.patch.yml),
   // skills, prompts (AGENTS.md), sessions and imported usage; no CCS proxy
-  // data plane. fork: tray/floating-ball rows stay off for dsh (same as before).
+  // data plane. fork: `tray` flag off, same as the other additive apps.
   dsh: generic({
     proxy: false,
     failover: false,
